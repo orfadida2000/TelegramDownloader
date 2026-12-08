@@ -35,6 +35,27 @@
   const mediaDownload = ns.albums.mediaDownload;
 
   /**
+   * Retrieve only the media-selection checkboxes in this album, in DOM order.
+   * @param {Element} albumContainer
+   * @returns {NodeListOf<HTMLInputElement>}
+   */
+  const getAlbumCheckboxes = (albumContainer) => /** @type {NodeListOf<HTMLInputElement>} */ (
+    albumContainer.querySelectorAll(".album-item > input.download-check-item")
+  );
+
+  /**
+   * Update the selection without downloading or changing already-correct checkboxes.
+   * @param {Element} albumContainer
+   * @param {"all"|"none"|"invert"} action
+   */
+  const updateAlbumSelection = (albumContainer, action) => {
+    getAlbumCheckboxes(albumContainer).forEach((checkbox) => {
+      const nextChecked = action === "all" ? true : action === "none" ? false : !checkbox.checked;
+      if (checkbox.checked !== nextChecked) checkbox.checked = nextChecked;
+    });
+  };
+
+  /**
    * Attach an asynchronous download handler to a standalone media button.
    * @param {HTMLElement} container
    * @param {Element|null} element
@@ -172,15 +193,23 @@
       const downCheckAll = container.querySelectorAll(".download-checkbox-all");
       if (downCheckAll.length === 0 && container.querySelector(".album-item") !== null) {
         injectDownloadButton(container, "downloadAll", createDownloadBtn("", true), container);
+        container.querySelectorAll("button.album-selection-action").forEach((button) => {
+          button.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const action = button.getAttribute("data-album-selection-action");
+            if (action === "all" || action === "none" || action === "invert") {
+              updateAlbumSelection(container, action);
+            }
+          });
+        });
         container.querySelectorAll(".download-checkbox-all").forEach((all) => {
           const bubbleCoWr = all.closest(".bubble-content-wrapper") || container;
           all.addEventListener("click", async (e) => {
             e.preventDefault();
             e.stopPropagation();
 
-            const checkboxDown = /** @type {NodeListOf<HTMLInputElement>} */ (
-              bubbleCoWr.querySelectorAll(".download-check-item")
-            );
+            const checkboxDown = getAlbumCheckboxes(bubbleCoWr);
             ns.state.maxProgress = -Infinity;
             let promiseChain = Promise.resolve();
             checkboxDown.forEach((checkbox, index) => {

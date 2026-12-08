@@ -17,6 +17,11 @@ These tests must be completed in a signed-in Chrome session at `https://web.tele
 - Send single MP4, WebM, and audio samples; confirm correct bytes, MIME/extension, and expected playback.
 - Send an album with mixed photos and videos. Download its items and verify no unnecessary video-viewer flashing when direct document resolution succeeds.
 - Confirm each album item's **own** message ID is used. Look for cross-item duplicates, incorrect files, or incorrectly reused preview URLs.
+- For a photo/video album, verify that every item starts checked and Select all, Deselect all, and Invert selection are in a compact row above FORCE DOWNLOAD.
+- Verify Select all and Deselect all are harmless when everything is already in the desired state, and Invert selection toggles every checkbox.
+- Verify selection actions in one album never change a different album's checkboxes, do not open the media viewer, and do not download anything.
+- Deselect an item, press FORCE DOWNLOAD, and verify only checked items download in their original order. Revisit the chat and verify repeated scans do not create duplicate controls or handlers.
+- Verify the selection toolbar remains usable with narrow chat bubbles and in Hebrew, English, and Chinese.
 - Test photo/video messages with captions and messages without text.
 
 ## Sidebar and stories

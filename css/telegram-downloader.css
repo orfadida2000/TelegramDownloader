@@ -43,3 +43,38 @@ div#tgALL_download{color:#333;width:150px;margin-left:12px;text-align:center;fon
 #column-right .down_btn_progress{width:100%;height:auto;z-index:999;font-size:12px;font-weight:600}
 img.logo-img{width:20px!important;height:20px!important;vertical-align:middle;margin:0 5px}
 #column-right .media-container,#column-right .search-super-container-stories .media-container{position:relative}
+
+/* Album selection actions are distinct from the primary FORCE DOWNLOAD action. */
+.content-teleram-script.check-all-download {
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.content-teleram-script.check-all-download .album-selection-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  max-width: 420px;
+}
+.content-teleram-script.check-all-download .album-selection-action {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 5px;
+  border: 1px solid #6272a4;
+  border-radius: 6px;
+  background: #44475a;
+  color: #f8f8f2;
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+.content-teleram-script.check-all-download .album-selection-action:hover {
+  background: #6272a4;
+}
+.content-teleram-script.check-all-download .album-selection-action:focus-visible {
+  outline: 2px solid #bd93f9;
+  outline-offset: 2px;
+}

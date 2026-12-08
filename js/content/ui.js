@@ -46,6 +46,25 @@
     let logo = injectLogo();
     btn_inner_box.appendChild(logo);
     btn_inner_box.appendChild(btn);
+    if (isMulti) {
+      const selectionToolbar = document.createElement("div");
+      selectionToolbar.className = "album-selection-actions";
+      /** @type {Array<{action: "all"|"none"|"invert", labelKey: string}>} */
+      const actions = [
+        { action: "all", labelKey: "dialog.selectAll" },
+        { action: "none", labelKey: "dialog.deselectAll" },
+        { action: "invert", labelKey: "dialog.invertSelection" },
+      ];
+      for (const { action, labelKey } of actions) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "album-selection-action";
+        button.setAttribute("data-album-selection-action", action);
+        button.textContent = i18.t(labelKey);
+        selectionToolbar.appendChild(button);
+      }
+      btn_warrper_box.appendChild(selectionToolbar);
+    }
     btn_warrper_box.appendChild(btn_inner_box);
     return btn_warrper_box;
   }

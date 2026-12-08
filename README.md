@@ -13,6 +13,14 @@ This edition is intentionally **build-free**. It has no npm/runtime dependency, 
 
 If an earlier unpacked copy is installed, disable or remove the old extension before loading the new directory to avoid duplicate controls.
 
+## Album selection
+
+For grouped photo/video albums, every media item starts selected. Three compact controls
+above **FORCE DOWNLOAD** operate only on that album's item checkboxes:
+**Select all**, **Deselect all**, and **Invert selection**. They change selection only;
+none starts a download. A redundant Select all or Deselect all is a harmless no-op.
+**FORCE DOWNLOAD** continues downloading only the checked items in their original order.
+
 ## How media retrieval works
 
 **Photos sent as photos:** Look up the Telegram message using the peer ID and message ID; select the largest non-placeholder variant in `message.media.photo.sizes`; ask Web K's `apiFileManager.downloadMediaURL` for that exact variant. If unavailable, try an opened-on-demand viewer (waiting for the target dimensions) and finally the chat DOM image URL. Telegram's own upload-time photo compression cannot be reversed. A 2560-pixel photo stored by Telegram cannot be turned back into the original 5184-pixel PNG.

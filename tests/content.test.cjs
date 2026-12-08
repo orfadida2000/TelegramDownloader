@@ -90,3 +90,136 @@ test('fallback locators are stable and do not replace Telegram message IDs', () 
   assert.equal(mark(node), '[data-tvd-fallback-id="stable-id"]');
   assert.equal(attrs.get('data-mid'), '5232');
 });
+
+test('album selection controls affect only their own album and preserve FORCE DOWNLOAD filtering', async () => {
+  class MockElement {
+    constructor(tag = 'div', className = '') {
+      this.tag = tag;
+      this.className = className;
+      this.children = [];
+      this.parentElement = null;
+      this.listeners = new Map();
+      this.attributes = new Map();
+      this.checked = false;
+      this.src = '';
+    }
+    appendChild(child) {
+      child.parentElement = this;
+      this.children.push(child);
+      return child;
+    }
+    setAttribute(name, value) { this.attributes.set(name, value); }
+    getAttribute(name) { return this.attributes.get(name) ?? null; }
+    matches(selector) {
+      const match = /^(\w+)?(?:\.([\w-]+))?$/.exec(selector);
+      return Boolean(match && (!match[1] || this.tag === match[1]) &&
+        (!match[2] || this.className.split(/\s+/).includes(match[2])));
+    }
+    querySelectorAll(selector) {
+      if (selector === '.album-item > input.download-check-item') {
+        return this.querySelectorAll('.album-item').flatMap(item =>
+          item.children.filter(child => child.matches('input.download-check-item')));
+      }
+      const result = [];
+      const visit = node => {
+        for (const child of node.children) {
+          if (child.matches(selector)) result.push(child);
+          visit(child);
+        }
+      };
+      visit(this);
+      return result;
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
+    getElementsByClassName(name) { return this.querySelectorAll(`.${name}`); }
+    closest(selector) {
+      for (let node = this; node; node = node.parentElement) {
+        if (node.matches(selector)) return node;
+      }
+      return null;
+    }
+    addEventListener(type, handler) {
+      const listeners = this.listeners.get(type) || [];
+      listeners.push(handler);
+      this.listeners.set(type, listeners);
+    }
+    async click() {
+      for (const callback of this.listeners.get('click') || []) {
+        await callback({preventDefault() {}, stopPropagation() {}});
+      }
+    }
+  }
+
+  const albums = [0, 1].map(albumNumber => {
+    const container = new MockElement('div', 'bubble-content-wrapper');
+    for (let i = 0; i < 3; i++) {
+      const item = container.appendChild(new MockElement('div', 'album-item'));
+      const image = item.appendChild(new MockElement('img', 'media-photo'));
+      image.src = `blob:album-${albumNumber}-image-${i}`;
+    }
+    return container;
+  });
+  const downloads = [];
+  const ns = {
+    i18: {t: key => key},
+    ui: {},
+    state: {maxProgress: -Infinity},
+    utils: {
+      getChatMediaIdentity: () => ({mid: '100', pid: '200'}),
+      sleep: async () => {},
+      getMediaNodeSrc: element => element?.src || '',
+      findKAudioSource: () => '',
+      waitForContainerAudioSrc: async () => '',
+      waitForAudioPreload: async () => {},
+      markFallbackTarget: () => '.mock',
+    },
+    downloads: {triggerEvent: async (...args) => { downloads.push(args); }},
+    albums: {handleAlbumItem: async () => {}, mediaDownload: async () => {}},
+  };
+  const context = vm.createContext({
+    globalThis: {TelegramLocalDownloader: ns},
+    document: {
+      createElement: tag => new MockElement(tag),
+      querySelectorAll: selector => selector === '.bubble-content-wrapper' ? albums : [],
+    },
+    chrome: {runtime: {getURL: value => `chrome-extension://mock/${value}`}},
+  });
+  for (const file of ['ui.js', 'chat.js']) {
+    vm.runInContext(fs.readFileSync(path.join(base, 'js/content', file), 'utf8'), context);
+  }
+  ns.chat.initialButtonsDownload();
+  ns.chat.initialButtonsDownload();
+
+  const checkboxes = album => album.querySelectorAll('input.download-check-item');
+  const actions = album => album.querySelectorAll('button.album-selection-action');
+  const force = album => album.querySelector('.download-checkbox-all');
+  assert.equal(actions(albums[0]).length, 3);
+  assert.equal(actions(albums[1]).length, 3);
+  assert.equal(checkboxes(albums[0]).length, 3);
+  assert.deepEqual(checkboxes(albums[0]).map(box => box.checked), [true, true, true]);
+  assert.deepEqual(actions(albums[0]).map(button => button.textContent), [
+    'dialog.selectAll', 'dialog.deselectAll', 'dialog.invertSelection',
+  ]);
+
+  const button = (album, action) => actions(album).find(node =>
+    node.getAttribute('data-album-selection-action') === action);
+  await button(albums[0], 'none').click();
+  await button(albums[0], 'none').click(); // Already deselected: no-op.
+  assert.deepEqual(checkboxes(albums[0]).map(box => box.checked), [false, false, false]);
+  assert.deepEqual(checkboxes(albums[1]).map(box => box.checked), [true, true, true]);
+  await force(albums[0]).click();
+  assert.equal(downloads.length, 0, 'Force download must skip unchecked items');
+
+  await button(albums[0], 'all').click();
+  await button(albums[0], 'all').click(); // Already selected: no-op.
+  await button(albums[0], 'invert').click();
+  assert.deepEqual(checkboxes(albums[0]).map(box => box.checked), [false, false, false]);
+  await button(albums[0], 'invert').click();
+  checkboxes(albums[0])[1].checked = false;
+  await force(albums[0]).click();
+  assert.deepEqual(downloads.map(call => call[1]), [
+    'blob:album-0-image-0', 'blob:album-0-image-2',
+  ]);
+  assert.equal(downloads.every(call => call[3] === 'image'), true);
+  assert.deepEqual(checkboxes(albums[1]).map(box => box.checked), [true, true, true]);
+});
