@@ -121,7 +121,7 @@ test('requests the largest Telegram photo variant without opening viewer', async
   assert.equal(ok, true);
   assert.equal(requestedSize.w, 2560);
   assert.equal(app.saved.length, 1);
-  assert.equal(app.saved[0].name, 'photo_123.jpg');
+  assert.equal(app.saved[0].name, 'photo.p._________9M.m.123.jpg');
   assert.deepEqual([...new Uint8Array(await app.saved[0].blob.arrayBuffer())], [1,2,3]);
 });
 
@@ -140,7 +140,7 @@ test('prefers original uploaded video even when alternatives have equal resoluti
   const ok = await app.request({request_id: 'video', type: 'video', pid: '-45', mid: '12'});
   assert.equal(ok, true);
   assert.deepEqual(fetched, ['original']);
-  assert.equal(app.saved[0].name, 'original.mp4');
+  assert.equal(app.saved[0].name, 'original.p._________9M.m.12.mp4');
 });
 
 test('tries the alternate document if fetching the original actually fails', async () => {
@@ -158,7 +158,7 @@ test('tries the alternate document if fetching the original actually fails', asy
   }});
   assert.equal(await app.request({request_id:'retry', type:'video', pid:'-45', mid:'12'}), true);
   assert.deepEqual(fetched, ['original', 'transcoded']);
-  assert.equal(app.saved[0].name, 'alternative.mp4');
+  assert.equal(app.saved[0].name, 'alternative.p._________9M.m.12.mp4');
 });
 
 test('reassembles every verified byte-range segment, in order', async () => {
@@ -192,4 +192,89 @@ test('does not fetch an arbitrary external URL supplied through the event', asyn
   assert.equal(await app.request({request_id:'external', type:'video',
     media_url:'https://example.org/bad.mp4'}), false);
   assert.equal(called, false);
+});
+
+/** Encode a signed 64-bit integer independently using Node's Buffer API. */
+function referenceId(value) {
+  const bytes = Buffer.alloc(8);
+  bytes.writeBigInt64BE(BigInt(value));
+  return bytes.toString('base64url');
+}
+
+/** A 200 response is sufficient for exercising the filename save path. */
+function smallVideoResponse(mime = 'video/mp4') {
+  return new Response(Uint8Array.of(1, 2, 3), {
+    headers: {'Content-Type': mime, 'Content-Length': '3'}
+  });
+}
+
+test('album videos use original basenames, normalized mids, and exact reversible IDs', async () => {
+  const groupedId = '5555555555555';
+  const seen = [];
+  const managers = {appMessagesManager: {getMessageByPeer: async (pid, mid) => {
+    seen.push([pid, mid]);
+    return {grouped_id: groupedId, media: {document: documentData('clip', 'holiday.part1.mp4')}};
+  }}};
+  const app = harness({managers, fetch: async () => smallVideoResponse()});
+  assert.equal(await app.request({request_id: 'album-1', pid: '-45', mid: '4295071626', type: 'video'}), true);
+  assert.equal(await app.request({request_id: 'album-2', pid: '-45', mid: '4295071627', type: 'video'}), true);
+  assert.deepEqual(seen, [[-45, 4295071626], [-45, 4295071627]],
+    'Web K lookup must receive the original (not normalized) mid');
+  const suffix = `.p.${referenceId(-45)}.m.`;
+  const gidSuffix = `.g.${referenceId(groupedId)}.mp4`;
+  assert.deepEqual(app.saved.map(item => item.name), [
+    `holiday.part1${suffix}104330${gidSuffix}`,
+    `holiday.part1${suffix}104331${gidSuffix}`,
+  ]);
+  const gidBits = Buffer.from(referenceId(groupedId), 'base64url');
+  assert.equal(gidBits.readBigInt64BE(), BigInt(groupedId));
+  assert.equal(Buffer.from(referenceId(-45), 'base64url').readBigInt64BE(), -45n);
+});
+
+test('unnamed standalone videos and signed negative mids use readable prefixes', async () => {
+  const managers = {appMessagesManager: {getMessageByPeer: async () => ({
+    media: {document: documentData('video', '')}
+  })}};
+  const app = harness({managers, fetch: async () => smallVideoResponse('video/webm')});
+  assert.equal(await app.request({request_id: 'negative', pid: '-45', mid: '-3', type: 'video'}), true);
+  assert.equal(app.saved[0].name, `video.p.${referenceId(-45)}.m.-3.webm`);
+});
+
+test('album IDs remain exact at the signed 64-bit limit and unsafe numbers are omitted', async () => {
+  let group = '9223372036854775807';
+  const managers = {appMessagesManager: {getMessageByPeer: async () => ({
+    grouped_id: group, media: {document: documentData('video', 'clip.mp4')}
+  })}};
+  const app = harness({managers, fetch: async () => smallVideoResponse()});
+  assert.equal(await app.request({request_id: 'max-group', pid: '-45', mid: '101', type: 'video'}), true);
+  assert.equal(app.saved[0].name,
+    `clip.p.${referenceId(-45)}.m.101.g.${referenceId(group)}.mp4`);
+  group = Number.MAX_SAFE_INTEGER + 2;
+  assert.equal(await app.request({request_id: 'unsafe-group', pid: '-45', mid: '102', type: 'video'}), true);
+  assert.equal(app.saved[1].name, `clip.p.${referenceId(-45)}.m.102.mp4`);
+});
+
+test('a source without peer/message identity does not invent ID suffixes', async () => {
+  const app = harness({fetch: async () => smallVideoResponse()});
+  const ok = await app.request({
+    request_id: 'dom-only', type: 'video', media_url: 'https://web.telegram.org/k/stream/test'
+  });
+  assert.equal(ok, true);
+  assert.equal(app.saved[0].name, 'video.mp4');
+});
+
+test('DOM fallback retains the metadata basename but uses the fetched extension', async () => {
+  const managers = {appMessagesManager: {getMessageByPeer: async () => ({
+    media: {document: documentData('primary', 'holiday.original.avi')}
+  })}};
+  const app = harness({managers, fetch: async url => {
+    if (String(url).includes('%7B')) return new Response('Forbidden', {status: 403});
+    return smallVideoResponse('video/webm');
+  }});
+  const ok = await app.request({
+    request_id: 'fallback-name', type: 'video', pid: '-45', mid: '123',
+    media_url: 'https://web.telegram.org/k/stream/fallback'
+  });
+  assert.equal(ok, true);
+  assert.equal(app.saved[0].name, `holiday.original.p.${referenceId(-45)}.m.123.webm`);
 });

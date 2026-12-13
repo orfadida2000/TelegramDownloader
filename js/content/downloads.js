@@ -157,7 +157,8 @@
   const triggerEvent = async (eventType, downloadUrl, itemIndex, mediaType, container, mediaMeta = {}) => {
     const url = String(downloadUrl || '');
     const hasIdentity = /^-?\d+$/.test(String(mediaMeta.pid || '')) &&
-      /^\d+$/.test(String(mediaMeta.mid || ''));
+      /^-?\d+$/.test(String(mediaMeta.mid || '')) &&
+      Number.isSafeInteger(Number(mediaMeta.mid)) && Number(mediaMeta.mid) !== 0;
     const validUrl = /^(blob:|https?:)/.test(url) && !url.startsWith('data:');
     if (!hasIdentity && !validUrl && !mediaMeta.fallback_selector) {
       console.warn('[Telegram Downloader] Missing both media identity and usable URL.');

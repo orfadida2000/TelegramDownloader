@@ -1,13 +1,13 @@
 # Telegram Local Downloader
 
-An unpacked Manifest V3 Chrome extension for **Telegram Web K** (`https://web.telegram.org/k/`). It adds in-page download controls for supported chat media, albums, media sidebar entries, and stories, and downloads the original media bytes where Web K exposes them.
+A build-free Manifest V3 Chrome extension for **Telegram Web K** (`https://web.telegram.org/k/`). It adds download buttons for supported chat photos/videos/audio, photo/video albums, media sidebar entries, and stories. It uses Web K's logged-in client session to retrieve media without a separate backend or transcoding.
 
-This edition is intentionally **build-free**. It has no npm/runtime dependency, telemetry, licensing system, or remote service. It uses Telegram Web K's own client session; it does not ask for Telegram credentials.
+There is no runtime npm dependency, telemetry, licensing system, or credential prompt. This extension currently targets **Web K only**, not Web A (`/a/`).
 
 ## Install
 
-1. Extract this ZIP to a permanent directory. Do not load the ZIP itself.
-2. Open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select the directory containing `manifest.json`.
+1. Clone the repository or extract its ZIP to a permanent directory. Do not load the ZIP itself.
+2. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select the directory containing `manifest.json`.
 3. Open or reload `https://web.telegram.org/k/` while signed in.
 4. Use the extension's download buttons beside supported messages, in albums, or in the sidebar.
 
@@ -20,6 +20,27 @@ above **FORCE DOWNLOAD** operate only on that album's item checkboxes:
 **Select all**, **Deselect all**, and **Invert selection**. They change selection only;
 none starts a download. A redundant Select all or Deselect all is a harmless no-op.
 **FORCE DOWNLOAD** continues downloading only the checked items in their original order.
+
+## Downloaded filenames
+
+For chat photos/videos with a valid peer and permanent message ID, the extension names files as:
+
+`<prefix>.p.<pid>.m.<mid>[.g.<gid>].<extension>`
+
+- **Prefix:** the original Telegram filename without its extension when available (including embedded periods); otherwise `photo` or `video` (or `audio` for audio). Unsafe filename characters are replaced.
+- **`p`:** the peer ID encoded as an unpadded, fixed-width 8-byte **Base64url** string (11 characters).
+- **`m`:** the **decimal Telegram server message ID**, using Web K's `getServerMessageId` normalization. The Web K channel/supergroup offset of `2^32` is removed. Internal Web K IDs are still used for lookup and downloads.
+- **`g`:** the media album's `message.grouped_id` encoded in the same Base64url format, present only when reliable album metadata is available.
+- **Extension:** retain the original extension when that specific download source supplies its filename; otherwise derive it from the downloaded MIME type. A fallback source can still use the Telegram metadata basename without misleadingly adopting its original extension.
+
+Examples (identifiers are illustrative):
+
+- `photo.p._________9M.m.104330.jpg`
+- `holiday.clip.p._________9M.m.104331.g.AAAFDYDqWOM.mp4`
+
+The 64-bit encodings use big-endian, signed two's-complement integer bytes. They are reversible provided the original ID is available exactly (as a decimal string, BigInt, or safe integer); unsafe JavaScript numbers are **not** silently rounded. Base64url is case-sensitive, including on typically case-insensitive Windows filesystems. The decimal `mid` remains easy to compare: consecutive values within one chat reflect adjacent message-ID positions, not necessarily membership in one album; compare `gid` for that.
+
+Fallbacks without a trustworthy message/peer pair keep a media-type or provided filename **without invented identifiers**. If album metadata cannot be obtained, the `g` component is omitted. For an unnamed ordinary album item, the usual filename is around 51–52 characters at most (5-character prefix, three 14-character ID components and a 4–5-character extension). An original filename may be longer.
 
 ## How media retrieval works
 
@@ -65,7 +86,7 @@ With Node.js installed, from the extracted extension root:
 node --test tests/*.test.cjs
 ```
 
-To check the JSDoc and cross-module interfaces with **strict** JavaScript type checking, run `tsc -p jsconfig.json` if TypeScript is installed. The included `jsconfig.json` sets `strict: true` and includes `types/globals.d.ts`; a successful check produces no diagnostics. VS Code also uses this configuration when analyzing the JavaScript project. None of these development tools is required to run the extension in Chrome.
+To check the JSDoc and cross-module interfaces with **strict** JavaScript type checking, run `tsc -p jsconfig.json` if TypeScript is installed. The included `jsconfig.json` sets `strict: true` and includes `types/globals.d.ts`; a successful check produces no diagnostics. VS Code also uses this configuration when analyzing the JavaScript project. None of these development tools is required to run the extension in Chrome. The current `package.json` does not define the test runner as an npm script; use the `node --test` command above.
 
 ## Boundaries and limitations
 

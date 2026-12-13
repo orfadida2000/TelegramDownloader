@@ -180,6 +180,7 @@ interface TelegramWebKMessageMedia {
 }
 interface TelegramWebKMessage {
   id?: string | number;
+  grouped_id?: string | number | bigint;
   media?: TelegramWebKMessageMedia;
 }
 interface TelegramWebKManagers {

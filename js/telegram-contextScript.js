@@ -49,7 +49,7 @@
   function getDownloadKey(request) {
     const pid = String(request.pid ?? "").trim();
     const mid = String(request.mid ?? "").trim();
-    if (/^-?\d+$/.test(pid) && /^\d+$/.test(mid) && mid !== "0") {
+    if (/^-?\d+$/.test(pid) && /^-?\d+$/.test(mid) && Number(mid) !== 0 && Number.isSafeInteger(Number(mid))) {
       return `id:${pid}:${mid}`;
     }
     const source = request.media_url || request.resolved_url || "";
@@ -162,8 +162,10 @@
     if (
       !managers?.appMessagesManager?.getMessageByPeer ||
       !/^-?\d+$/.test(pid) ||
-      !/^\d+$/.test(mid) ||
-      mid === "0"
+      !/^-?\d+$/.test(mid) ||
+      !Number.isSafeInteger(Number(pid)) ||
+      !Number.isSafeInteger(Number(mid)) ||
+      Number(mid) === 0
     )
       return null;
     try {
@@ -310,7 +312,7 @@
         const selectedSize = photoSize;
         candidates.push(async () => ({
           url: await fileManager.downloadMediaURL({ media: photo, thumb: selectedSize }),
-          filename: `photo_${String(message.id || request.mid || photo.id)}`,
+          filename: "",
           mime: "image/jpeg",
           label: `photo ${String(photo.id)} (${selectedSize.w}x${selectedSize.h})`,
         }));
@@ -461,7 +463,7 @@
     return {
       candidate: {
         url: best.url,
-        filename: kind === "image" ? `photo_${request.mid || "unknown"}` : "",
+        filename: "",
         mime: kind === "image" ? "image/jpeg" : "",
         label: "viewer fallback",
       },
@@ -694,27 +696,84 @@
   }
 
   /**
-   * Sanitize filenames to one portable name while preserving provided Unicode,
-   * original extensions, and the name of a document uploaded as a file.
+   * Encode a signed 64-bit Telegram peer/album ID as 11 unpadded Base64url
+   * characters. Interpret negative values as two's-complement bit patterns.
+   * Unsafe JavaScript numbers cannot be encoded reversibly and are rejected.
+   * @param {string|number|bigint|undefined|null} value
+   * @returns {string}
+   */
+  function encodeId(value) {
+    if (typeof value === "number" && !Number.isSafeInteger(value)) return "";
+    const decimal = String(value ?? "").trim();
+    if (!/^-?\d+$/.test(decimal)) return "";
+    let integer;
+    try {
+      integer = BigInt(decimal);
+    } catch {
+      return "";
+    }
+    if (integer < -(1n << 63n) || integer >= (1n << 63n)) return "";
+    const bits = BigInt.asUintN(64, integer);
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let result = "";
+    for (let shift = 58n; shift >= 4n; shift -= 6n) {
+      result += alphabet[Number((bits >> shift) & 63n)];
+    }
+    return result + alphabet[Number((bits & 15n) << 2n)];
+  }
+
+  /**
+   * Return the same decimal server message ID used in Web K's Copy Message
+   * Link URLs. The 2^32 channel offset is removed; temporary/ephemeral IDs
+   * are not suitable for permanent filenames.
+   * @param {string|undefined} value
+   * @returns {string}
+   */
+  function filenameMessageId(value) {
+    const decimal = String(value ?? "").trim();
+    if (!/^-?\d+$/.test(decimal)) return "";
+    const mid = Number(decimal);
+    if (!Number.isSafeInteger(mid) || mid === 0) return "";
+    const offset = 0x100000000;
+    if (mid >= 2 * offset) return "";
+    const serverId = mid >= offset ? mid - offset : mid;
+    return serverId ? String(serverId) : "";
+  }
+
+  /**
+   * Preserve an original filename as the prefix; otherwise use a media-type
+   * prefix. Add a reversible peer ID, a readable server message ID, and the
+   * optional album ID when a real message identity is available.
    * @param {DownloadCandidate} candidate
    * @param {DownloadRequest} request
    * @param {DownloadedBytes} downloaded
+   * @param {string|number|bigint|undefined} groupedId
+   * @param {string} messageFilename Original filename supplied by message metadata.
    * @returns {string}
    */
-  function filenameFor(candidate, request, downloaded) {
-    let filename = String(candidate.filename || filenameFromStream(candidate.url) || "");
-
-    filename = filename
+  function filenameFor(candidate, request, downloaded, groupedId, messageFilename) {
+    const candidateName = String(candidate.filename || filenameFromStream(candidate.url) || "");
+    const provided = String(candidateName || messageFilename || "")
       // eslint-disable-next-line no-control-regex -- Intentionally sanitize ASCII control characters.
       .replace(/[\\/:*?"<>|\x00-\x1f]/g, "_")
       .trim()
       .replace(/[. ]+$/, "");
-    if (!filename) filename = `telegram_${String(request.mid || "download")}`;
+    const originalExtension = provided.match(/\.[a-z0-9]{1,12}$/i)?.[0] || "";
+    // A DOM/viewer fallback might deliver another format: borrow only the
+    // metadata basename, not its extension, when no source filename exists.
+    const extension = (candidateName && originalExtension) ||
+      `.${extensionForMime(downloaded.mime || downloaded.blob.type || candidate.mime || "")}`;
+    const originalPrefix = originalExtension ? provided.slice(0, -originalExtension.length) : provided;
+    const kind = String(request.type || "").toLowerCase();
+    const fallbackPrefix = ["image", "img"].includes(kind) ? "photo" :
+      kind === "video" ? "video" : kind === "music" ? "audio" : "telegram";
+    const prefix = originalPrefix || fallbackPrefix;
 
-    const ext = extensionForMime(downloaded.mime || downloaded.blob.type || candidate.mime || "");
-    if (!/\.[a-z0-9]{1,12}$/i.test(filename)) filename += `.${ext}`;
-
-    return filename;
+    const pid = encodeId(request.pid || getCurrentPeerId());
+    const mid = filenameMessageId(request.mid);
+    if (!pid || !mid) return `${prefix}${extension}`;
+    const gid = groupedId == null ? "" : encodeId(groupedId);
+    return `${prefix}.p.${pid}.m.${mid}${gid ? `.g.${gid}` : ""}${extension}`;
   }
 
   /**
@@ -744,12 +803,14 @@
    * Source discovery alone is not treated as success.
    * @param {DownloadCandidate} candidate
    * @param {DownloadRequest} request
+   * @param {string|number|bigint|undefined} groupedId
+   * @param {string} messageFilename
    * @returns {Promise<boolean>}
    */
-  async function attemptCandidate(candidate, request) {
+  async function attemptCandidate(candidate, request, groupedId, messageFilename) {
     const downloaded = await downloadBytes(candidate, request);
     if (!downloaded.blob.size) throw new Error("Empty downloaded payload");
-    saveBlob(downloaded.blob, filenameFor(candidate, request, downloaded));
+    saveBlob(downloaded.blob, filenameFor(candidate, request, downloaded, groupedId, messageFilename));
     emitProgress(request, 100);
     return true;
   }
@@ -765,6 +826,9 @@
   async function resolveAndDownload(request) {
     const lookup = await lookupMessage(request);
     const { candidates, photoSize } = await messageCandidates(request, lookup);
+    const groupedId = lookup?.message?.grouped_id;
+    const messageDoc = lookup?.message?.media?.document || lookup?.message?.media?.webpage?.document;
+    const messageFilename = messageDoc ? documentFilename(messageDoc) : "";
     const kind = String(request.type || "").toLowerCase();
     const isImage = kind === "img" || kind === "image";
     const domUrl = String(request.media_url || request.resolved_url || "");
@@ -782,7 +846,7 @@
       if (!candidate?.url || !isUsableUrl(candidate.url) || seen.has(candidate.url)) return false;
       seen.add(candidate.url);
       try {
-        return await attemptCandidate(candidate, request);
+        return await attemptCandidate(candidate, request, groupedId, messageFilename);
       } catch (exception) {
         warn(`${candidate.label} failed.`, exception);
         return false;

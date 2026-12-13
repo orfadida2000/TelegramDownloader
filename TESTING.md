@@ -23,6 +23,11 @@ These tests must be completed in a signed-in Chrome session at `https://web.tele
 - Deselect an item, press FORCE DOWNLOAD, and verify only checked items download in their original order. Revisit the chat and verify repeated scans do not create duplicate controls or handlers.
 - Verify the selection toolbar remains usable with narrow chat bubbles and in Hebrew, English, and Chinese.
 - Test photo/video messages with captions and messages without text.
+- Verify downloaded chat photo/video filenames contain the reversible `.p.<pid>.m.<mid>` suffix before the extension and use `photo`/`video` when Telegram supplies no filename.
+- Check that a named file preserves its original basename (including internal periods) and extension; an unnamed image gets the extension matching the downloaded bytes.
+- Confirm an album's items share `.g.<gid>` and retain their individual message IDs, while standalone media omit `.g.`.
+- Compare the filename `mid` against Web K's **Copy Message Link** ID: channel/supergroup offset IDs should be normalized; consecutive messages should keep consecutive filename IDs.
+- Confirm a failed metadata lookup or unavailable/unsafe `grouped_id` never invents an album identifier, and sidebar/story downloads without a message identity still complete.
 
 ## Sidebar and stories
 
