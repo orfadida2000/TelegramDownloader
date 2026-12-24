@@ -15,8 +15,7 @@
    */
   function createDownloadBtn(type, isMulti) {
     let btn_class = "",
-      btn_text = "",
-      data_text = "FORCE DOWNLOAD";
+      btn_text = "";
     switch (type) {
       case "image":
         btn_class = "download-images down_btn_img";
@@ -41,8 +40,10 @@
       : "content-teleram-script";
     btn_inner_box.className = "downloadBtnIns";
     btn.className = isMulti ? "download-checkbox-all" : `${btn_class}`;
-    btn.innerText = isMulti ? i18.t("dialog.butAllFile") : btn_text;
-    btn.setAttribute("data-text", data_text);
+    btn.type = "button";
+    btn.dir = "auto";
+    // The album label is populated from the checkboxes in the same scan.
+    if (!isMulti) btn.textContent = btn_text;
     let logo = injectLogo();
     btn_inner_box.appendChild(logo);
     btn_inner_box.appendChild(btn);

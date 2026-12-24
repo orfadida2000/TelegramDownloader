@@ -1,6 +1,5 @@
 /**
- * @fileoverview Original extension translations, extracted from the supplied bundle.
- * The keys and language strings are preserved; this file has no third-party runtime dependency.
+ * @fileoverview Localized labels for Telegram Local Downloader.
  */
 (() => {
   "use strict";
@@ -40,10 +39,11 @@
         quotaContext: "您今天的免费下载次数已用完。升级会员即可解锁无限下载。",
         quotaUpgrade: "立即升级",
         quotaCancel: "稍后再说",
-        butImg: "下载图片",
+        butImg: "下载照片",
         butVideo: "下载视频",
-        butMusic: "下载音乐",
-        butAllFile: "强制下载",
+        butMusic: "下载音频",
+        butAllFile: "下载",
+        downloading: "正在下载…",
         selectAll: "全选",
         deselectAll: "取消全选",
         invertSelection: "反选",
@@ -99,10 +99,11 @@
           "You've used all free downloads for today. Upgrade to unlock unlimited downloads.",
         quotaUpgrade: "Upgrade now",
         quotaCancel: "Maybe later",
-        butImg: "DOWNLOAD IMAGE",
-        butVideo: "DOWNLOAD VIDEO",
-        butMusic: "DOWNLOAD MUSIC",
-        butAllFile: "FORCE DOWNLOAD",
+        butImg: "Download photo",
+        butVideo: "Download video",
+        butMusic: "Download audio",
+        butAllFile: "Download",
+        downloading: "Downloading…",
         selectAll: "Select all",
         deselectAll: "Deselect all",
         invertSelection: "Invert selection",
@@ -159,8 +160,9 @@
         quotaCancel: "אולי אחר כך",
         butImg: "הורדת תמונה",
         butVideo: "הורדת סרטון",
-        butMusic: "הורדת מוזיקה",
-        butAllFile: "הורדה מאולצת",
+        butMusic: "הורדת שמע",
+        butAllFile: "הורדה",
+        downloading: "מוריד…",
         selectAll: "בחר הכול",
         deselectAll: "בטל בחירה",
         invertSelection: "הפוך בחירה",

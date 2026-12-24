@@ -91,7 +91,7 @@ test('fallback locators are stable and do not replace Telegram message IDs', () 
   assert.equal(attrs.get('data-mid'), '5232');
 });
 
-test('album selection controls affect only their own album and preserve FORCE DOWNLOAD filtering', async () => {
+test('album counters follow selection independently and downloads preserve item order', async () => {
   class MockElement {
     constructor(tag = 'div', className = '') {
       this.tag = tag;
@@ -101,6 +101,7 @@ test('album selection controls affect only their own album and preserve FORCE DO
       this.listeners = new Map();
       this.attributes = new Map();
       this.checked = false;
+      this.disabled = false;
       this.src = '';
     }
     appendChild(child) {
@@ -144,6 +145,11 @@ test('album selection controls affect only their own album and preserve FORCE DO
       this.listeners.set(type, listeners);
     }
     async click() {
+      if (this.disabled) return;
+      if (this.type === 'checkbox') {
+        this.checked = !this.checked;
+        for (const callback of this.listeners.get('change') || []) await callback();
+      }
       for (const callback of this.listeners.get('click') || []) {
         await callback({preventDefault() {}, stopPropagation() {}});
       }
@@ -160,10 +166,7 @@ test('album selection controls affect only their own album and preserve FORCE DO
     return container;
   });
   const downloads = [];
-  const ns = {
-    i18: {t: key => key},
-    ui: {},
-    state: {maxProgress: -Infinity},
+  const features = {
     utils: {
       getChatMediaIdentity: () => ({mid: '100', pid: '200'}),
       sleep: async () => {},
@@ -177,28 +180,48 @@ test('album selection controls affect only their own album and preserve FORCE DO
     albums: {handleAlbumItem: async () => {}, mediaDownload: async () => {}},
   };
   const context = vm.createContext({
-    globalThis: {TelegramLocalDownloader: ns},
+    navigator: {language: 'en'},
     document: {
       createElement: tag => new MockElement(tag),
       querySelectorAll: selector => selector === '.bubble-content-wrapper' ? albums : [],
     },
     chrome: {runtime: {getURL: value => `chrome-extension://mock/${value}`}},
   });
-  for (const file of ['ui.js', 'chat.js']) {
+  for (const file of ['core.js', 'locales.js', 'ui.js']) {
     vm.runInContext(fs.readFileSync(path.join(base, 'js/content', file), 'utf8'), context);
   }
+  const ns = Object.assign(context.TelegramLocalDownloader, features);
+  for (const [language, photo, video, audio, albumLabel] of [
+    ['he-IL', 'הורדת תמונה', 'הורדת סרטון', 'הורדת שמע', 'הורדה'],
+    ['zh-CN', '下载照片', '下载视频', '下载音频', '下载'],
+    ['en', 'Download photo', 'Download video', 'Download audio', 'Download'],
+  ]) {
+    context.navigator.language = language;
+    const labels = ['image', 'video', 'music'].map(type =>
+      ns.ui.createDownloadBtn(type, false).querySelector('button').textContent);
+    assert.deepEqual(labels, [photo, video, audio]);
+    assert.equal(ns.i18.t('dialog.butAllFile'), albumLabel);
+  }
+  context.navigator.language = 'en';
+  vm.runInContext(fs.readFileSync(path.join(base, 'js/content/chat.js'), 'utf8'), context);
   ns.chat.initialButtonsDownload();
   ns.chat.initialButtonsDownload();
 
   const checkboxes = album => album.querySelectorAll('input.download-check-item');
   const actions = album => album.querySelectorAll('button.album-selection-action');
-  const force = album => album.querySelector('.download-checkbox-all');
+  const download = album => album.querySelector('.download-checkbox-all');
+  const checkButton = (album, selected, total = 3) => {
+    assert.equal(download(album).textContent, `Download (${selected}/${total})`);
+    assert.equal(download(album).disabled, selected === 0);
+  };
+  checkButton(albums[0], 3);
+  checkButton(albums[1], 3);
   assert.equal(actions(albums[0]).length, 3);
   assert.equal(actions(albums[1]).length, 3);
   assert.equal(checkboxes(albums[0]).length, 3);
   assert.deepEqual(checkboxes(albums[0]).map(box => box.checked), [true, true, true]);
   assert.deepEqual(actions(albums[0]).map(button => button.textContent), [
-    'dialog.selectAll', 'dialog.deselectAll', 'dialog.invertSelection',
+    'Select all', 'Deselect all', 'Invert selection',
   ]);
 
   const button = (album, action) => actions(album).find(node =>
@@ -207,19 +230,39 @@ test('album selection controls affect only their own album and preserve FORCE DO
   await button(albums[0], 'none').click(); // Already deselected: no-op.
   assert.deepEqual(checkboxes(albums[0]).map(box => box.checked), [false, false, false]);
   assert.deepEqual(checkboxes(albums[1]).map(box => box.checked), [true, true, true]);
-  await force(albums[0]).click();
-  assert.equal(downloads.length, 0, 'Force download must skip unchecked items');
+  checkButton(albums[0], 0);
+  checkButton(albums[1], 3);
+  await download(albums[0]).click();
+  assert.equal(downloads.length, 0);
+  await checkboxes(albums[0])[1].click();
+  checkButton(albums[0], 1);
 
   await button(albums[0], 'all').click();
   await button(albums[0], 'all').click(); // Already selected: no-op.
+  checkButton(albums[0], 3);
   await button(albums[0], 'invert').click();
   assert.deepEqual(checkboxes(albums[0]).map(box => box.checked), [false, false, false]);
   await button(albums[0], 'invert').click();
-  checkboxes(albums[0])[1].checked = false;
-  await force(albums[0]).click();
+  await checkboxes(albums[0])[1].click();
+  checkButton(albums[0], 2);
+  await button(albums[0], 'invert').click();
+  checkButton(albums[0], 1);
+  await button(albums[0], 'invert').click();
+  checkButton(albums[0], 2);
+  checkButton(albums[1], 3);
+  assert.equal(downloads.length, 0);
+  await download(albums[0]).click();
   assert.deepEqual(downloads.map(call => call[1]), [
     'blob:album-0-image-0', 'blob:album-0-image-2',
   ]);
   assert.equal(downloads.every(call => call[3] === 'image'), true);
+
+  // A later scan can discover new items without resetting existing selections.
+  albums[0].appendChild(new MockElement('div', 'album-item'));
+  ns.chat.initialButtonsDownload();
+  checkButton(albums[0], 3, 4);
+  await checkboxes(albums[0])[3].click();
+  checkButton(albums[0], 2, 4);
+  checkButton(albums[1], 3);
   assert.deepEqual(checkboxes(albums[1]).map(box => box.checked), [true, true, true]);
 });

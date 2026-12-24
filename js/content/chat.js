@@ -44,6 +44,27 @@
   );
 
   /**
+   * Count the same checkboxes the download handler uses. Avoid DOM writes on
+   * unchanged scans, since Telegram and the sidebar observe DOM mutations.
+   * @param {Element} albumContainer
+   */
+  const refreshAlbumButton = (albumContainer) => {
+    const button = /** @type {HTMLButtonElement|null} */ (
+      albumContainer.querySelector("button.download-checkbox-all")
+    );
+    if (!button) return;
+    const boxes = getAlbumCheckboxes(albumContainer);
+    let selected = 0;
+    for (const box of boxes) {
+      if (box.checked) selected++;
+    }
+    const label = `${i18.t("dialog.butAllFile")} (${selected}/${boxes.length})`;
+    if (button.textContent !== label) button.textContent = label;
+    const disabled = selected === 0;
+    if (button.disabled !== disabled) button.disabled = disabled;
+  };
+
+  /**
    * Update the selection without downloading or changing already-correct checkboxes.
    * @param {Element} albumContainer
    * @param {"all"|"none"|"invert"} action
@@ -53,6 +74,8 @@
       const nextChecked = action === "all" ? true : action === "none" ? false : !checkbox.checked;
       if (checkbox.checked !== nextChecked) checkbox.checked = nextChecked;
     });
+    // Assigning .checked programmatically does not fire a change event.
+    refreshAlbumButton(albumContainer);
   };
 
   /**
@@ -80,7 +103,7 @@
           const identity = getChatMediaIdentity(container);
           const downloadId = identity.mid || String(conIndx + 1);
           try {
-            downloadBtn.innerHTML = "DOWNLOADING...";
+            downloadBtn.textContent = i18.t("dialog.downloading");
             audio_play[0].click();
             await sleep(500);
             await waitForAudioPreload();
@@ -111,7 +134,7 @@
             ) {
               audio_play[0].click();
             }
-            downloadBtn.innerHTML = i18.t("dialog.butMusic");
+            downloadBtn.textContent = i18.t("dialog.butMusic");
           }
         } else {
           await triggerEvent("single", getMediaNodeSrc(element), conIndx + 1, type, container, {
@@ -185,13 +208,15 @@
       albumItem.forEach((item) => {
         const checkboxDown = item.querySelector(".download-check-item");
         if (!checkboxDown) {
-          injectDownloadButton(item, "check", creatDownloadCheckBox(), item);
+          const checkbox = creatDownloadCheckBox();
+          checkbox.addEventListener("change", () => refreshAlbumButton(container));
+          injectDownloadButton(item, "check", checkbox, item);
         }
       });
 
       // Multiple choice download button
-      const downCheckAll = container.querySelectorAll(".download-checkbox-all");
-      if (downCheckAll.length === 0 && container.querySelector(".album-item") !== null) {
+      const existingButton = container.querySelector(".download-checkbox-all");
+      if (!existingButton && albumItem.length > 0) {
         injectDownloadButton(container, "downloadAll", createDownloadBtn("", true), container);
         container.querySelectorAll("button.album-selection-action").forEach((button) => {
           button.addEventListener("click", (event) => {
@@ -237,6 +262,8 @@
           });
         });
       }
+      // Web K can add or remove album items between scans.
+      if (albumItem.length > 0 || existingButton) refreshAlbumButton(container);
     });
   };
 

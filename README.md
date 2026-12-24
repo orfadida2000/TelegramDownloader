@@ -13,13 +13,18 @@ There is no runtime npm dependency, telemetry, licensing system, or credential p
 
 If an earlier unpacked copy is installed, disable or remove the old extension before loading the new directory to avoid duplicate controls.
 
-## Album selection
+## Chat download controls
 
-For grouped photo/video albums, every media item starts selected. Three compact controls
-above **FORCE DOWNLOAD** operate only on that album's item checkboxes:
-**Select all**, **Deselect all**, and **Invert selection**. They change selection only;
-none starts a download. A redundant Select all or Deselect all is a harmless no-op.
-**FORCE DOWNLOAD** continues downloading only the checked items in their original order.
+Standalone messages show **Download photo**, **Download video**, or **Download audio**.
+The controls use the browser's language, with English, Hebrew, and Simplified Chinese available.
+
+Each album starts with all items checked. The button below the album shows how many
+items are selected out of the total in that album. For example, **Download (3/8)**
+downloads the three checked items in their original order. **Download (0/8)** is disabled.
+
+Individual checkboxes and **Select all**, **Deselect all**, and **Invert selection**
+update the count immediately. These controls affect only their own album and never
+start a download.
 
 ## Downloaded filenames
 

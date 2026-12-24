@@ -17,11 +17,13 @@ These tests must be completed in a signed-in Chrome session at `https://web.tele
 - Send single MP4, WebM, and audio samples; confirm correct bytes, MIME/extension, and expected playback.
 - Send an album with mixed photos and videos. Download its items and verify no unnecessary video-viewer flashing when direct document resolution succeeds.
 - Confirm each album item's **own** message ID is used. Look for cross-item duplicates, incorrect files, or incorrectly reused preview URLs.
-- For a photo/video album, verify that every item starts checked and Select all, Deselect all, and Invert selection are in a compact row above FORCE DOWNLOAD.
+- Check the standalone labels Download photo, Download video, and Download audio. Verify the audio label returns after a download attempt.
+- In an album of eight photos/videos, verify all items start checked and the button reads Download (8/8) below the three selection controls.
+- Uncheck one item and verify Download (7/8) appears immediately. Invert the selection and verify Download (1/8). Deselect all and verify Download (0/8) is disabled. Check one item to re-enable the button.
 - Verify Select all and Deselect all are harmless when everything is already in the desired state, and Invert selection toggles every checkbox.
 - Verify selection actions in one album never change a different album's checkboxes, do not open the media viewer, and do not download anything.
-- Deselect an item, press FORCE DOWNLOAD, and verify only checked items download in their original order. Revisit the chat and verify repeated scans do not create duplicate controls or handlers.
-- Verify the selection toolbar remains usable with narrow chat bubbles and in Hebrew, English, and Chinese.
+- Deselect an item, press the album download button, and verify only checked items download in their original order. Revisit the chat and verify repeated scans do not create duplicate controls or handlers.
+- Verify the labels and counter fit narrow bubbles in Hebrew, English, and Chinese. In Hebrew, confirm the selected count stays to the left of the slash.
 - Test photo/video messages with captions and messages without text.
 - Verify downloaded chat photo/video filenames contain the reversible `.p.<pid>.m.<mid>` suffix before the extension and use `photo`/`video` when Telegram supplies no filename.
 - Confirm `pid` and `gid` use canonical, variable-length ZigZag + lowercase Base36 without padding: `-45` must encode as `2h`; test large album IDs and verify they decode exactly. Distinct identifiers must remain distinct on case-insensitive Windows filesystems.

@@ -44,7 +44,16 @@ div#tgALL_download{color:#333;width:150px;margin-left:12px;text-align:center;fon
 img.logo-img{width:20px!important;height:20px!important;vertical-align:middle;margin:0 5px}
 #column-right .media-container,#column-right .search-super-container-stories .media-container{position:relative}
 
-/* Album selection actions are distinct from the primary FORCE DOWNLOAD action. */
+/* Album selection and download controls. */
+.content-teleram-script.check-all-download .download-checkbox-all {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.content-teleram-script.check-all-download .download-checkbox-all:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 .content-teleram-script.check-all-download {
   flex-direction: column;
   align-items: center;
