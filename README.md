@@ -28,19 +28,21 @@ For chat photos/videos with a valid peer and permanent message ID, the extension
 `<prefix>.p.<pid>.m.<mid>[.g.<gid>].<extension>`
 
 - **Prefix:** the original Telegram filename without its extension when available (including embedded periods); otherwise `photo` or `video` (or `audio` for audio). Unsafe filename characters are replaced.
-- **`p`:** the peer ID encoded as an unpadded, fixed-width 8-byte **Base64url** string (11 characters).
-- **`m`:** the **decimal Telegram server message ID**, using Web K's `getServerMessageId` normalization. The Web K channel/supergroup offset of `2^32` is removed. Internal Web K IDs are still used for lookup and downloads.
-- **`g`:** the media album's `message.grouped_id` encoded in the same Base64url format, present only when reliable album metadata is available.
+- **`p`:** the signed Telegram peer ID encoded as **ZigZag + variable-length lowercase Base36**, without padding.
+- **`m`:** the **decimal Telegram server message ID**, using Web K's `getServerMessageId` normalization. The Web K channel/supergroup offset of `2^32` is removed. Internal Web K IDs are still used for lookup and downloads. Negative IDs retain their leading `-`. For supported messages, this matches the message ID in Web K's **Copy Message Link** URLs.
+- **`g`:** the media album's `message.grouped_id` encoded in the same ZigZag + lowercase Base36 format, present only when reliable album metadata is available.
 - **Extension:** retain the original extension when that specific download source supplies its filename; otherwise derive it from the downloaded MIME type. A fallback source can still use the Telegram metadata basename without misleadingly adopting its original extension.
 
-Examples (identifiers are illustrative):
+Examples (`-45` encodes as `2h`; other IDs are illustrative):
 
-- `photo.p._________9M.m.104330.jpg`
-- `holiday.clip.p._________9M.m.104331.g.AAAFDYDqWOM.mp4`
+- `photo.p.2h.m.104330.jpg`
+- `holiday.clip.p.2h.m.104331.g.3xsdgob0m.mp4`
 
-The 64-bit encodings use big-endian, signed two's-complement integer bytes. They are reversible provided the original ID is available exactly (as a decimal string, BigInt, or safe integer); unsafe JavaScript numbers are **not** silently rounded. Base64url is case-sensitive, including on typically case-insensitive Windows filesystems. The decimal `mid` remains easy to compare: consecutive values within one chat reflect adjacent message-ID positions, not necessarily membership in one album; compare `gid` for that.
+The encoding maps signed integers to nonnegative integers using ZigZag (`n >= 0` maps to `2n`; `n < 0` maps to `-2n - 1`), then writes the shortest lowercase Base36 string (`0–9`, `a–z`). It is canonical, exactly reversible, and has no case-folding collisions for encoded IDs on default case-insensitive NTFS or case-sensitive ext4. For the entire signed 64-bit range, each encoded `pid`/`gid` is **1–13 characters**; small IDs are much shorter. Input must be exact (decimal string, BigInt, or safe JavaScript integer); unsafe numbers are **not** silently rounded. Existing files using the earlier fixed-width Base64url convention are not renamed automatically and require the earlier decoding rules.
 
-Fallbacks without a trustworthy message/peer pair keep a media-type or provided filename **without invented identifiers**. If album metadata cannot be obtained, the `g` component is omitted. For an unnamed ordinary album item, the usual filename is around 51–52 characters at most (5-character prefix, three 14-character ID components and a 4–5-character extension). An original filename may be longer.
+The decimal `mid` remains easy to compare: consecutive values within the same chat reflect adjacent message-ID positions, not necessarily membership in one album; compare `gid` for that. Literal dots plus the `p`, `m`, and `g` field markers separate identifiers, which themselves contain no dots. Because `pid` and `gid` are variable-length, unnamed filenames no longer have a single typical fixed length; they can reach approximately 56 characters with 13-character identifiers, an 11-character signed `mid`, a five-character prefix, and a five-character extension. Original filenames may be longer.
+
+Fallbacks without a trustworthy message/peer pair keep a media-type or provided filename **without invented identifiers**. If album metadata cannot be obtained, the `g` component is omitted.
 
 ## How media retrieval works
 

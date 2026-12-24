@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Telegram Local Downloader",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Local Telegram media downloader",
   "icons": {
     "128": "assets/image/logo.png"

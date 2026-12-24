@@ -696,9 +696,10 @@
   }
 
   /**
-   * Encode a signed 64-bit Telegram peer/album ID as 11 unpadded Base64url
-   * characters. Interpret negative values as two's-complement bit patterns.
-   * Unsafe JavaScript numbers cannot be encoded reversibly and are rejected.
+   * Reversibly encode an exact signed 64-bit Telegram peer/album ID using
+   * ZigZag followed by canonical, variable-length lowercase Base36.
+   * No sign-extension characters, padding, or case-sensitive digits are used.
+   * Reject unsafe JavaScript numbers rather than silently losing ID bits.
    * @param {string|number|bigint|undefined|null} value
    * @returns {string}
    */
@@ -713,13 +714,8 @@
       return "";
     }
     if (integer < -(1n << 63n) || integer >= (1n << 63n)) return "";
-    const bits = BigInt.asUintN(64, integer);
-    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let result = "";
-    for (let shift = 58n; shift >= 4n; shift -= 6n) {
-      result += alphabet[Number((bits >> shift) & 63n)];
-    }
-    return result + alphabet[Number((bits & 15n) << 2n)];
+    const zigzag = integer >= 0n ? integer * 2n : -integer * 2n - 1n;
+    return zigzag.toString(36);
   }
 
   /**

@@ -1,6 +1,6 @@
 {
   "name": "telegramdownloader",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "description": "An unpacked Manifest V3 Chrome extension for **Telegram Web K** (`https://web.telegram.org/k/`). It adds in-page download controls for supported chat media, albums, media sidebar entries, and stories, and downloads the original media bytes where Web K exposes them.",
   "main": "index.js",
   "directories": {

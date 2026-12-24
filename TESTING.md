@@ -24,6 +24,7 @@ These tests must be completed in a signed-in Chrome session at `https://web.tele
 - Verify the selection toolbar remains usable with narrow chat bubbles and in Hebrew, English, and Chinese.
 - Test photo/video messages with captions and messages without text.
 - Verify downloaded chat photo/video filenames contain the reversible `.p.<pid>.m.<mid>` suffix before the extension and use `photo`/`video` when Telegram supplies no filename.
+- Confirm `pid` and `gid` use canonical, variable-length ZigZag + lowercase Base36 without padding: `-45` must encode as `2h`; test large album IDs and verify they decode exactly. Distinct identifiers must remain distinct on case-insensitive Windows filesystems.
 - Check that a named file preserves its original basename (including internal periods) and extension; an unnamed image gets the extension matching the downloaded bytes.
 - Confirm an album's items share `.g.<gid>` and retain their individual message IDs, while standalone media omit `.g.`.
 - Compare the filename `mid` against Web K's **Copy Message Link** ID: channel/supergroup offset IDs should be normalized; consecutive messages should keep consecutive filename IDs.

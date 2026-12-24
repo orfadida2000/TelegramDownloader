@@ -194,12 +194,38 @@ test('does not fetch an arbitrary external URL supplied through the event', asyn
   assert.equal(called, false);
 });
 
-/** Encode a signed 64-bit integer independently using Node's Buffer API. */
+/** Independently encode a signed 64-bit integer with ZigZag + lowercase Base36. */
 function referenceId(value) {
-  const bytes = Buffer.alloc(8);
-  bytes.writeBigInt64BE(BigInt(value));
-  return bytes.toString('base64url');
+  const integer = BigInt(value);
+  const zigzag = integer < 0n ? (-integer * 2n - 1n) : (integer * 2n);
+  return zigzag.toString(36);
 }
+
+/** Decode Base36 without passing large values through JavaScript Number. */
+function decodeReferenceId(encoded) {
+  assert.match(encoded, /^[0-9a-z]+$/);
+  let value = 0n;
+  for (const digit of encoded) value = value * 36n + BigInt(parseInt(digit, 36));
+  return (value & 1n) === 0n ? value / 2n : -(value + 1n) / 2n;
+}
+
+test('ZigZag Base36 is canonical, variable-length, lowercase, and reversible', () => {
+  const values = [
+    '-9223372036854775808', '-123456789012345', '-45', '-1',
+    '0', '1', '45', '123456789012345', '9223372036854775807'
+  ];
+  const representations = values.map(value => referenceId(value));
+  assert.equal(new Set(representations).size, values.length);
+  for (const value of values) assert.equal(decodeReferenceId(referenceId(value)), BigInt(value));
+  assert.equal(referenceId('-45'), '2h');
+  assert.equal(referenceId('45'), '2i');
+  assert.equal(referenceId('-1'), '1');
+  assert.equal(referenceId('0'), '0');
+  assert.equal(referenceId('1'), '2');
+  assert.equal(referenceId('-9223372036854775808').length, 13);
+  assert.equal(referenceId('9223372036854775807').length, 13);
+  assert.equal(referenceId('-45').length, 2, 'small negative IDs must not use sign-extension padding');
+});
 
 /** A 200 response is sufficient for exercising the filename save path. */
 function smallVideoResponse(mime = 'video/mp4') {
@@ -226,9 +252,8 @@ test('album videos use original basenames, normalized mids, and exact reversible
     `holiday.part1${suffix}104330${gidSuffix}`,
     `holiday.part1${suffix}104331${gidSuffix}`,
   ]);
-  const gidBits = Buffer.from(referenceId(groupedId), 'base64url');
-  assert.equal(gidBits.readBigInt64BE(), BigInt(groupedId));
-  assert.equal(Buffer.from(referenceId(-45), 'base64url').readBigInt64BE(), -45n);
+  assert.equal(decodeReferenceId(referenceId(groupedId)), BigInt(groupedId));
+  assert.equal(decodeReferenceId(referenceId(-45)), -45n);
 });
 
 test('unnamed standalone videos and signed negative mids use readable prefixes', async () => {
@@ -252,6 +277,11 @@ test('album IDs remain exact at the signed 64-bit limit and unsafe numbers are o
   group = Number.MAX_SAFE_INTEGER + 2;
   assert.equal(await app.request({request_id: 'unsafe-group', pid: '-45', mid: '102', type: 'video'}), true);
   assert.equal(app.saved[1].name, `clip.p.${referenceId(-45)}.m.102.mp4`);
+  group = '-9223372036854775808';
+  assert.equal(await app.request({request_id: 'min-group', pid: '-45', mid: '103', type: 'video'}), true);
+  assert.equal(app.saved[2].name,
+    `clip.p.${referenceId(-45)}.m.103.g.${referenceId(group)}.mp4`);
+  assert.equal(decodeReferenceId(referenceId(group)), BigInt(group));
 });
 
 test('a source without peer/message identity does not invent ID suffixes', async () => {
