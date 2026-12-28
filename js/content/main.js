@@ -41,12 +41,41 @@
       app.chat.initialButtonsDownload();
       app.sidebar.initialInfoButtonsDownload();
     }, 5000);
-    const observer = new MutationObserver(app.sidebar.scheduleInfoButtonsDownload);
+    const observer = new MutationObserver((records) => {
+      app.sidebar.scheduleInfoButtonsDownload();
+      // Reconcile only affected chat wrappers between the regular scans.
+      /** @type {Set<Element>} */
+      const changed = new Set();
+      for (const record of records) {
+        const target = record.target;
+        if (!(target instanceof Element) || !target.isConnected) continue;
+        if (record.type === "attributes") {
+          if (record.attributeName === "class" && !target.matches(".bubble")) continue;
+          const wrapper = target.matches(".bubble")
+            ? target.querySelector(".bubble-content-wrapper")
+            : target.closest(".bubble-content-wrapper");
+          if (wrapper) changed.add(wrapper);
+          continue;
+        }
+        // A media node can also disappear without a replacement.
+        if (record.removedNodes.length && target.matches(".attachment, .media-container-aspecter")) {
+          const wrapper = target.closest(".bubble-content-wrapper");
+          if (wrapper) changed.add(wrapper);
+        }
+        for (const node of record.addedNodes) {
+          if (!(node instanceof Element) || node.matches(".tvd-message-id")) continue;
+          const wrapper = node.closest(".bubble-content-wrapper");
+          if (wrapper) changed.add(wrapper);
+          else node.querySelectorAll(".bubble-content-wrapper").forEach((el) => changed.add(el));
+        }
+      }
+      for (const wrapper of changed) app.ui.refreshMessageBadges(wrapper);
+    });
     observer.observe(document.body, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["class"],
+      attributeFilter: ["class", "data-mid"],
     });
   }
 

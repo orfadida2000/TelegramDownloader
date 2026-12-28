@@ -26,6 +26,26 @@ Individual checkboxes and **Select all**, **Deselect all**, and **Invert selecti
 update the count immediately. These controls affect only their own album and never
 start a download.
 
+## Message ID badges
+
+A translucent black badge at the bottom left of each chat photo or video shows its
+Telegram message ID. Each album tile has its own number, opposite the selection
+checkbox. The badge stays visible whether the item is selected or not. Clicking
+through it still opens the media as usual.
+
+For example, **104330** corresponds to the `.m.104330` in
+`photo.p.2h.m.104330.jpg`. The badge uses the same decimal ID as the filename
+and Web K's **Copy Message Link** when available. The extension removes Web K's
+channel offset for display and retains the original ID for downloads.
+
+File cards, including grouped documents and audio rendered as documents, show
+the number below the file details. This leaves the controls accessible and
+does not add a download button to unsupported file types.
+
+A missing or invalid item ID leaves the badge hidden. The extension never uses
+an album's parent ID for an unidentified tile. Badges update as Web K reuses
+chat elements, using only information already on the page.
+
 ## Downloaded filenames
 
 For chat photos/videos with a valid peer and permanent message ID, the extension names files as:
@@ -69,7 +89,7 @@ Downloads use browser-native `download` links, byte-range verification where sup
 | `js/content/core.js` | Shared isolated-world namespace and state |
 | `js/content/locales.js` | Preserved English, Hebrew, and Chinese UI text |
 | `js/content/utils.js` | DOM discovery, message identification, fallback locators |
-| `js/content/ui.js` | Download controls and progress elements |
+| `js/content/ui.js` | Download controls, message ID badges and progress elements |
 | `js/content/downloads.js` | Correlated download requests and completion monitoring |
 | `js/content/viewer.js` | Viewer/DOM helper functions |
 | `js/content/albums.js` | Album-item downloading and batch coordination |

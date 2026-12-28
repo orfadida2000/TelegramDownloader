@@ -10,6 +10,14 @@ These tests must be completed in a signed-in Chrome session at `https://web.tele
 - Navigate between chats and open/close the media sidebar. Confirm there are no duplicate download buttons.
 - Check Hebrew, English, and Chinese UI text under corresponding browser locales.
 
+## Message ID badges
+
+- In a channel or supergroup, compare a standalone photo and video against Copy Message Link and the decimal `.m.` field in their downloaded filenames. Check both captioned and uncaptioned media.
+- In a mixed album, verify each tile has its own ID at bottom left. Click through a badge to open the correct item. Toggle checkboxes and confirm the IDs stay visible and the selection count still works.
+- Check narrow tiles, dark and light themes, and Hebrew layout. Verify the digits stay in order and leave the checkbox accessible.
+- Send files individually and as a group. Check the IDs below the correct file details, including a photo sent as a document. Verify filenames, captions and audio controls remain usable.
+- Scroll away and back, send a new message and switch chats. Verify there are no duplicated or stale IDs, and no badges on plain text, reply thumbnails or sidebar entries.
+
 ## Chat media
 
 - Send a 5184 × 3456 PNG **as a photo**, and before manually opening the viewer, download it with the extension. Inspect the saved image: the largest stored Web K variant (for the reference case 2560 × 1706 JPEG), not the initial 1280 × 853 bubble preview, is expected.

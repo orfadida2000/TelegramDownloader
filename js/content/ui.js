@@ -9,6 +9,70 @@
   const i18 = ns.i18;
 
   /**
+   * Match filenameMessageId in the separate page world. Web K keeps a 2^32
+   * offset for channels. Never change the raw ID used for message lookup.
+   * @param {string|null} value
+   * @returns {string} A decimal server ID, or an empty string for an unusable ID.
+   */
+  function displayMessageId(value) {
+    const decimal = (value ?? "").trim();
+    if (!/^-?\d+$/.test(decimal)) return "";
+    const mid = Number(decimal);
+    const offset = 0x100000000;
+    if (!Number.isSafeInteger(mid) || mid >= 2 * offset) return "";
+    const serverId = mid >= offset ? mid - offset : mid;
+    return serverId ? String(serverId) : "";
+  }
+
+  /**
+   * Reconcile badges in one Web K chat wrapper. Grouped tiles and file cards
+   * own their IDs, even when the enclosing bubble also has a valid data-mid.
+   * @param {Element} container
+   */
+  function refreshMessageBadges(container) {
+    const bubble = container.closest(".bubble");
+    const stale = new Set(container.querySelectorAll(".tvd-message-id"));
+
+    /**
+     * @param {Element} host Media tile, standalone attachment or document wrapper.
+     * @param {Element} source Element that owns this particular message.
+     */
+    function show(host, source) {
+      const mid = displayMessageId(source.getAttribute("data-mid"));
+      if (!mid) return;
+      let badge = host.querySelector(":scope > .tvd-message-id");
+      if (!badge) {
+        badge = document.createElement("span");
+        badge.className = "tvd-message-id";
+        badge.setAttribute("dir", "ltr");
+        badge.setAttribute("aria-hidden", "true");
+        host.appendChild(badge);
+      }
+      // Generated content keeps the ID out of Telegram's message text.
+      if (badge.getAttribute("data-tvd-mid") !== mid) badge.setAttribute("data-tvd-mid", mid);
+      stale.delete(badge);
+    }
+
+    if (bubble && !bubble.matches(".is-ephemeral, .is-sending, .is-error")) {
+      const tiles = container.querySelectorAll(".album-item");
+      const documents = container.querySelectorAll(".document-container");
+      for (const tile of tiles) show(tile, tile);
+      for (const card of documents) {
+        const wrapper = card.querySelector(".document-wrapper");
+        if (wrapper) show(wrapper, card);
+      }
+      if (!tiles.length && !documents.length && !bubble.matches(".is-album, .sticker, .story")) {
+        const attachment = container.querySelector(".bubble-content > .attachment");
+        if (attachment?.querySelector(".media-photo, .media-video, .video-time, .media-poster")) {
+          show(attachment, bubble);
+        }
+      }
+    }
+    // Telegram may recycle a wrapper or replace the media with plain text.
+    for (const badge of stale) badge.remove();
+  }
+
+  /**
    * Build the localized chat download control or album batch control.
    * @param {string} type
    * @param {boolean} isMulti
@@ -186,6 +250,7 @@
 
   /** Public feature interface, used only by sibling content-script modules. */
   ns.ui = {
+    refreshMessageBadges,
     createDownloadBtn,
     creatDownloadBtnsProgress,
     creatDownloadCheckBox,

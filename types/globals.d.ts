@@ -45,6 +45,7 @@ interface TelegramViewerMedia {
 }
 
 interface TelegramDownloaderUI {
+  refreshMessageBadges(container: Element): void;
   createDownloadBtn(type: string, isMulti: boolean): HTMLDivElement;
   creatDownloadBtnsProgress(): HTMLDivElement;
   creatDownloadCheckBox(): HTMLInputElement;

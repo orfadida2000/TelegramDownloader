@@ -154,6 +154,7 @@
   const initialButtonsDownload = () => {
     const elements = document.querySelectorAll(".bubble-content-wrapper");
     elements.forEach((container, conIndx) => {
+      ns.ui.refreshMessageBadges(container);
       const imgElement = container.querySelector("img.media-photo");
       // const videoElement = container.querySelector('.attachment video');
       const paternityCon = container.querySelector(".content-teleram-script");

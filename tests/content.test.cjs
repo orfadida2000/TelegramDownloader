@@ -91,7 +91,8 @@ test('fallback locators are stable and do not replace Telegram message IDs', () 
   assert.equal(attrs.get('data-mid'), '5232');
 });
 
-test('album counters follow selection independently and downloads preserve item order', async () => {
+/** Minimal DOM shared by the chat control and badge tests. */
+function makeChatDom() {
   class MockElement {
     constructor(tag = 'div', className = '') {
       this.tag = tag;
@@ -109,17 +110,26 @@ test('album counters follow selection independently and downloads preserve item 
       this.children.push(child);
       return child;
     }
+    remove() {
+      const siblings = this.parentElement.children;
+      siblings.splice(siblings.indexOf(this), 1);
+      this.parentElement = null;
+    }
     setAttribute(name, value) { this.attributes.set(name, value); }
     getAttribute(name) { return this.attributes.get(name) ?? null; }
     matches(selector) {
+      if (selector.includes(',')) return selector.split(',').some(s => this.matches(s.trim()));
+      if (selector.includes(' > ')) {
+        const [parent, child] = selector.split(' > ');
+        return this.matches(child) && this.parentElement?.matches(parent);
+      }
       const match = /^(\w+)?(?:\.([\w-]+))?$/.exec(selector);
       return Boolean(match && (!match[1] || this.tag === match[1]) &&
         (!match[2] || this.className.split(/\s+/).includes(match[2])));
     }
     querySelectorAll(selector) {
-      if (selector === '.album-item > input.download-check-item') {
-        return this.querySelectorAll('.album-item').flatMap(item =>
-          item.children.filter(child => child.matches('input.download-check-item')));
+      if (selector.startsWith(':scope > ')) {
+        return this.children.filter(child => child.matches(selector.slice(9)));
       }
       const result = [];
       const visit = node => {
@@ -156,6 +166,116 @@ test('album counters follow selection independently and downloads preserve item 
     }
   }
 
+  return MockElement;
+}
+
+function badgeFixture() {
+  const MockElement = makeChatDom();
+  const context = vm.createContext({
+    Element: MockElement,
+    document: {createElement: tag => new MockElement(tag)},
+  });
+  for (const file of ['core.js', 'ui.js']) {
+    vm.runInContext(fs.readFileSync(path.join(base, 'js/content', file), 'utf8'), context);
+  }
+  const bubble = new MockElement('div', 'bubble');
+  bubble.setAttribute('data-mid', '4295071626');
+  const wrapper = bubble.appendChild(new MockElement('div', 'bubble-content-wrapper'));
+  const content = wrapper.appendChild(new MockElement('div', 'bubble-content'));
+  const scan = () => context.TelegramLocalDownloader.ui.refreshMessageBadges(wrapper);
+  const ids = () => wrapper.querySelectorAll('.tvd-message-id').map(el => el.getAttribute('data-tvd-mid'));
+  return {MockElement, context, bubble, wrapper, content, scan, ids};
+}
+
+test('standalone badges track the server ID through reuse and disappear without valid media', () => {
+  const {MockElement, bubble, content, scan, ids} = badgeFixture();
+  content.appendChild(new MockElement('div', 'reply')).appendChild(new MockElement('img', 'media-photo'));
+  scan();
+  assert.deepEqual(ids(), []);
+  const attachment = content.appendChild(new MockElement('div', 'attachment'));
+  const photo = attachment.appendChild(new MockElement('img', 'media-photo'));
+  scan();
+  assert.deepEqual(ids(), ['104330']);
+  const first = attachment.querySelector('.tvd-message-id');
+  assert.equal(first.getAttribute('dir'), 'ltr');
+  assert.equal(bubble.getAttribute('data-mid'), '4295071626');
+  photo.remove();
+  const video = attachment.appendChild(new MockElement('video', 'media-video'));
+  bubble.setAttribute('data-mid', '-3');
+  scan();
+  assert.deepEqual(ids(), ['-3']);
+  assert.equal(attachment.querySelector('.tvd-message-id'), first);
+  for (const raw of ['', 'bad', '0', '4294967296', '8589934592', '-9007199254740992']) {
+    bubble.setAttribute('data-mid', raw);
+    scan();
+    assert.deepEqual(ids(), [], raw);
+  }
+  bubble.setAttribute('data-mid', '123');
+  bubble.className = 'bubble is-sending';
+  scan();
+  assert.deepEqual(ids(), []);
+  bubble.className = 'bubble';
+  scan();
+  assert.deepEqual(ids(), ['123']);
+  video.remove();
+  scan();
+  assert.deepEqual(ids(), []);
+});
+
+test('the chat observer refreshes a recycled bubble without waiting for the next scan', () => {
+  const {MockElement, context, bubble, wrapper, content, ids} = badgeFixture();
+  const app = context.TelegramLocalDownloader;
+  app.chat = {initialButtonsDownload() {}};
+  app.sidebar = {initialInfoButtonsDownload() {}, scheduleInfoButtonsDownload() {}};
+  context.document.body = new MockElement('body');
+  context.document.documentElement = new MockElement('html');
+  context.document.documentElement.setAttribute('data-tvd-page-inject', '1');
+  context.window = {setInterval() {}};
+  let notify;
+  context.MutationObserver = class {
+    constructor(callback) { notify = callback; }
+    observe(target, options) { assert.ok(options.attributeFilter.includes('data-mid')); }
+  };
+  vm.runInContext(fs.readFileSync(path.join(base, 'js/content/main.js'), 'utf8'), context);
+  const attachment = content.appendChild(new MockElement('div', 'attachment'));
+  const duration = attachment.appendChild(new MockElement('span', 'video-time'));
+  bubble.isConnected = true;
+  notify([{target: bubble, type: 'childList', addedNodes: [wrapper], removedNodes: []}]);
+  assert.deepEqual(ids(), ['104330']);
+  bubble.setAttribute('data-mid', '4295071627');
+  notify([{target: bubble, type: 'attributes', attributeName: 'data-mid'}]);
+  assert.deepEqual(ids(), ['104331']);
+  duration.remove();
+  attachment.isConnected = true;
+  notify([{target: attachment, type: 'childList', addedNodes: [], removedNodes: [duration]}]);
+  assert.deepEqual(ids(), []);
+});
+
+test('album tiles and grouped files never borrow a parent or sibling ID', () => {
+  for (const kind of ['album-item', 'document-container']) {
+    const {MockElement, content, scan, ids} = badgeFixture();
+    const host = content.appendChild(new MockElement('div', kind === 'album-item' ? 'attachment' : 'message'));
+    const items = ['4295071627', null, '4295071629'].map(mid => {
+      const item = host.appendChild(new MockElement('div', kind));
+      if (mid) item.setAttribute('data-mid', mid);
+      item.appendChild(new MockElement('div', kind === 'album-item' ? 'media-photo' : 'document-wrapper'));
+      return item;
+    });
+    scan();
+    scan();
+    assert.deepEqual(ids(), ['104331', '104333']);
+    assert.equal(items[1].querySelector('.tvd-message-id'), null);
+    items[1].setAttribute('data-mid', '4295071628');
+    items[2].setAttribute('data-mid', '');
+    scan();
+    assert.deepEqual(ids(), ['104331', '104332']);
+    const parent = items[0].querySelector('.tvd-message-id').parentElement;
+    assert.equal(parent, kind === 'album-item' ? items[0] : items[0].querySelector('.document-wrapper'));
+  }
+});
+
+test('album counters follow selection independently and downloads preserve item order', async () => {
+  const MockElement = makeChatDom();
   const albums = [0, 1].map(albumNumber => {
     const container = new MockElement('div', 'bubble-content-wrapper');
     for (let i = 0; i < 3; i++) {

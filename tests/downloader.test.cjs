@@ -121,7 +121,7 @@ test('requests the largest Telegram photo variant without opening viewer', async
   assert.equal(ok, true);
   assert.equal(requestedSize.w, 2560);
   assert.equal(app.saved.length, 1);
-  assert.equal(app.saved[0].name, 'photo.p._________9M.m.123.jpg');
+  assert.equal(app.saved[0].name, 'photo.p.2h.m.123.jpg');
   assert.deepEqual([...new Uint8Array(await app.saved[0].blob.arrayBuffer())], [1,2,3]);
 });
 
@@ -140,7 +140,7 @@ test('prefers original uploaded video even when alternatives have equal resoluti
   const ok = await app.request({request_id: 'video', type: 'video', pid: '-45', mid: '12'});
   assert.equal(ok, true);
   assert.deepEqual(fetched, ['original']);
-  assert.equal(app.saved[0].name, 'original.p._________9M.m.12.mp4');
+  assert.equal(app.saved[0].name, 'original.p.2h.m.12.mp4');
 });
 
 test('tries the alternate document if fetching the original actually fails', async () => {
@@ -158,7 +158,7 @@ test('tries the alternate document if fetching the original actually fails', asy
   }});
   assert.equal(await app.request({request_id:'retry', type:'video', pid:'-45', mid:'12'}), true);
   assert.deepEqual(fetched, ['original', 'transcoded']);
-  assert.equal(app.saved[0].name, 'alternative.p._________9M.m.12.mp4');
+  assert.equal(app.saved[0].name, 'alternative.p.2h.m.12.mp4');
 });
 
 test('reassembles every verified byte-range segment, in order', async () => {

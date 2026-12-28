@@ -44,6 +44,49 @@ div#tgALL_download{color:#333;width:150px;margin-left:12px;text-align:center;fon
 img.logo-img{width:20px!important;height:20px!important;vertical-align:middle;margin:0 5px}
 #column-right .media-container,#column-right .search-super-container-stories .media-container{position:relative}
 
+/* Plain decimal message IDs. Keep media clicks and Telegram selection intact. */
+.bubble-content-wrapper .tvd-message-id {
+  position: absolute;
+  left: 2px;
+  bottom: 2px;
+  z-index: 998;
+  display: block;
+  width: max-content;
+  direction: ltr;
+  unicode-bidi: isolate;
+  pointer-events: none;
+  user-select: none;
+}
+.bubble-content-wrapper .tvd-message-id::before {
+  content: attr(data-tvd-mid);
+  display: block;
+  width: max-content;
+  height: 23px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font: 500 12px/23px system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Size the overlay independently of Web K's tile layout. Leave room for the checkbox. */
+.bubble-content-wrapper .album-item > .tvd-message-id {
+  width: calc(100% - 29px);
+  container-type: inline-size;
+}
+.bubble-content-wrapper .album-item > .tvd-message-id::before {
+  font-size: clamp(9px, 13cqi, 12px);
+}
+.bubble-content-wrapper .attachment:has(> .tvd-message-id) {
+  position: relative;
+}
+/* Reserve a separate line below file details and audio playback controls. */
+.bubble-content-wrapper .document-wrapper > .tvd-message-id {
+  position: static;
+  margin: 2px auto 2px 2px;
+}
+
 /* Album selection and download controls. */
 .content-teleram-script.check-all-download .download-checkbox-all {
   font-variant-numeric: tabular-nums;
