@@ -87,7 +87,24 @@ img.logo-img{width:20px!important;height:20px!important;vertical-align:middle;ma
   margin: 2px auto 2px 2px;
 }
 
-/* Album selection and download controls. */
+/* Use the space opposite the ID badge, away from the file's native controls. */
+.bubble-content-wrapper .document-container:has(> .download-check-item) {
+  position: relative;
+}
+.bubble-content-wrapper .document-container > .download-check-item {
+  bottom: 4px;
+  cursor: pointer;
+}
+.bubble-content-wrapper .document-container > .download-check-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.bubble-content-wrapper .tvd-document-errors {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* Album and grouped document controls. */
 .content-teleram-script.check-all-download .download-checkbox-all {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

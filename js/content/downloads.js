@@ -19,6 +19,8 @@
   const attachDownloadProgressListener = (container, progressId) => {
     if (!container || !progressId) return () => { };
     const eventName = progressId + "_media_download_progress";
+    // Each queued file (and each concurrently active group) has its own progress.
+    let maxProgress = 0;
     /** @param {Event} value */
     const onProgress = (value) => {
       var _value$detail;
@@ -51,8 +53,8 @@
           checkAllDownload.style.display = "none";
           const parsed = parseInt(String(progress), 10);
           if (!Number.isNaN(parsed)) {
-            ns.state.maxProgress = Math.max(ns.state.maxProgress, parsed);
-            progContent = ns.state.maxProgress;
+            maxProgress = Math.max(maxProgress, parsed);
+            progContent = maxProgress;
           }
         }
         let progressNode = downBtnProgress;
@@ -149,7 +151,7 @@
    * @param {'single'|'batch'} eventType
    * @param {string} downloadUrl Existing DOM URL (possibly empty).
    * @param {number|string} itemIndex UI progress index, not the message ID.
-   * @param {'image'|'img'|'video'|'music'} mediaType
+   * @param {'image'|'img'|'video'|'music'|'document'} mediaType
    * @param {Element|null} container Progress display host.
    * @param {RequestOptions} mediaMeta Identity, fallback locator, and wait behavior.
    * @returns {Promise<boolean>} True only after successful download initiation.

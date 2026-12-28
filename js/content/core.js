@@ -10,9 +10,8 @@
   /** @typedef {{type: 'single'|'batch', media: DownloadRequest | DownloadRequest[]}} DownloadEnvelope */
   /** @typedef {{ok: boolean, request_id: string, mid: string}} DownloadCompletion */
   /** @typedef {{request_id: string, progress: string, download_id: string|number}} DownloadProgress */
-  /** @type {Pick<TelegramDownloaderNamespace, 'state'|'locales'|'i18'|'started'>} */
+  /** @type {Pick<TelegramDownloaderNamespace, 'locales'|'i18'|'started'>} */
   const app = {
-    state: { maxProgress: -Infinity },
     locales: null,
     started: false,
     i18: {

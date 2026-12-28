@@ -101,6 +101,69 @@ function rangeResponse(data, from = 0, total = data.length, mime = 'video/mp4') 
   }});
 }
 
+test('grouped files use the primary attachment bytes, original names and each raw Web K ID', async () => {
+  const files = [
+    ['scan.part.bmp', 'image/bmp', [66, 77, 0, 1]],
+    ['manual.pdf', 'application/pdf', [37, 80, 68, 70]],
+    ['bundle.zip', 'application/zip', [80, 75, 3, 4]],
+  ];
+  const lookups = [];
+  const sources = [];
+  const app = harness({
+    managers: {appMessagesManager: {getMessageByPeer: async (pid, mid) => {
+      lookups.push([pid, mid]);
+      const index = mid - 4295071626;
+      const [name, mime] = files[index];
+      const doc = {...documentData(String(500 + index), ''), mime_type: mime,
+        attributes: [{_: 'documentAttributeFilename', file_name: name}]};
+      return {grouped_id: '45', media: {document: doc}};
+    }}},
+    fetch: async url => {
+      const descriptor = JSON.parse(decodeURIComponent(url.split('/').at(-1)));
+      sources.push(descriptor.location.id);
+      const [, mime, bytes] = files[Number(descriptor.location.id) - 500];
+      return rangeResponse(Uint8Array.from(bytes), 0, bytes.length, mime);
+    }
+  });
+  for (const [index, [name, , bytes]] of files.entries()) {
+    assert.equal(await app.request({type: 'document', request_id: 'file-' + index,
+      pid: '-45', mid: String(4295071626 + index)}), true);
+    const suffix = '.p.2h.m.' + (104330 + index) + '.g.2i';
+    assert.equal(app.saved[index].name, name.replace(/\.[^.]+$/, suffix + '$&'));
+    assert.deepEqual([...new Uint8Array(await app.saved[index].blob.arrayBuffer())], bytes);
+  }
+  assert.deepEqual(lookups, [[-45, 4295071626], [-45, 4295071627], [-45, 4295071628]]);
+  assert.deepEqual(sources, ['500', '501', '502']);
+});
+
+test('unavailable or truncated grouped files never fall back to thumbnails, viewers or alternatives', async () => {
+  const original = documentData('10', 'original.bmp');
+  const other = documentData('11', 'preview.mp4');
+  const sources = [];
+  const selectors = [];
+  const app = harness({
+    managers: {appMessagesManager: {getMessageByPeer: async (_, mid) => {
+      if (mid === 1) return null;
+      if (mid === 2) return {media: {webpage: {document: other}}};
+      return {media: {document: original, alt_documents: [other]}};
+    }}},
+    querySelector: selector => { selectors.push(selector); return null; },
+    fetch: async url => {
+      sources.push(url);
+      if (sources.length === 1) return new Response(null, {status: 403});
+      return new Response(Uint8Array.of(1, 2, 3));
+    }
+  });
+  for (const mid of ['1', '2', '3', '4']) {
+    assert.equal(await app.request({request_id: 'fail-' + mid, type: 'document', mid, pid: '-45',
+      media_url: 'blob:https://web.telegram.org/thumbnail', fallback_selector: '.preview'}), false);
+  }
+  assert.deepEqual(sources.map(url => JSON.parse(decodeURIComponent(url.split('/').at(-1))).location.id),
+    ['10', '10']);
+  assert.deepEqual(selectors, []);
+  assert.deepEqual(app.saved, []);
+});
+
 test('requests the largest Telegram photo variant without opening viewer', async () => {
   const photo = {_: 'photo', id: 20, sizes: [
     {_: 'photoSize', type: 'y', w: 1280, h: 853, size: 350000},

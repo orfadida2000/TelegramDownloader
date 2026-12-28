@@ -45,6 +45,7 @@ interface TelegramViewerMedia {
 }
 
 interface TelegramDownloaderUI {
+  displayMessageId(value: string | null): string;
   refreshMessageBadges(container: Element): void;
   createDownloadBtn(type: string, isMulti: boolean): HTMLDivElement;
   creatDownloadBtnsProgress(): HTMLDivElement;
@@ -87,7 +88,7 @@ interface TelegramDownloaderDownloads {
   attachDownloadProgressListener(container: HTMLElement | null, progressId: string): () => void;
   waitForDownloadDone(ids: string | string[], timeout?: number): Promise<boolean>;
   triggerEvent(eventType: 'single' | 'batch', downloadUrl: string,
-    itemIndex: number | string, mediaType: 'image' | 'img' | 'video' | 'music',
+    itemIndex: number | string, mediaType: 'image' | 'img' | 'video' | 'music' | 'document',
     container: Element | null, mediaMeta?: TelegramDownloadRequestOptions): Promise<boolean>;
 }
 
@@ -124,7 +125,6 @@ interface TelegramDownloaderSidebar {
 
 /** Namespace completed in manifest order before the entrypoint starts. */
 interface TelegramDownloaderNamespace {
-  state: {maxProgress: number};
   locales: TelegramTranslations | null;
   i18: {t(key: string): string};
   started: boolean;

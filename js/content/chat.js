@@ -34,49 +34,174 @@
   /** Album feature reference; registered earlier in manifest order. @private */
   const mediaDownload = ns.albums.mediaDownload;
 
+  /** @type {WeakSet<Element>} Prevent repeat submissions while a group is queued. */
+  const busyGroups = new WeakSet();
+
   /**
-   * Retrieve only the media-selection checkboxes in this album, in DOM order.
-   * @param {Element} albumContainer
+   * Retrieve only the media-selection checkboxes in this group, in DOM order.
+   * @param {Element} container
    * @returns {NodeListOf<HTMLInputElement>}
    */
-  const getAlbumCheckboxes = (albumContainer) => /** @type {NodeListOf<HTMLInputElement>} */ (
-    albumContainer.querySelectorAll(".album-item > input.download-check-item")
+  const getGroupCheckboxes = (container) => /** @type {NodeListOf<HTMLInputElement>} */ (
+    container.querySelectorAll(
+      ".album-item > input.download-check-item, .document-container > input.download-check-item",
+    )
   );
 
   /**
    * Count the same checkboxes the download handler uses. Avoid DOM writes on
    * unchanged scans, since Telegram and the sidebar observe DOM mutations.
-   * @param {Element} albumContainer
+   * @param {Element} container
    */
-  const refreshAlbumButton = (albumContainer) => {
+  const refreshGroupButton = (container) => {
     const button = /** @type {HTMLButtonElement|null} */ (
-      albumContainer.querySelector("button.download-checkbox-all")
+      container.querySelector("button.download-checkbox-all")
     );
     if (!button) return;
-    const boxes = getAlbumCheckboxes(albumContainer);
+    const boxes = getGroupCheckboxes(container);
     let selected = 0;
     for (const box of boxes) {
-      if (box.checked) selected++;
+      if (!box.disabled && box.checked) selected++;
     }
     const label = `${i18.t("dialog.butAllFile")} (${selected}/${boxes.length})`;
     if (button.textContent !== label) button.textContent = label;
-    const disabled = selected === 0;
+    const disabled = selected === 0 || busyGroups.has(container);
     if (button.disabled !== disabled) button.disabled = disabled;
   };
 
   /**
    * Update the selection without downloading or changing already-correct checkboxes.
-   * @param {Element} albumContainer
+   * @param {Element} container
    * @param {"all"|"none"|"invert"} action
    */
-  const updateAlbumSelection = (albumContainer, action) => {
-    getAlbumCheckboxes(albumContainer).forEach((checkbox) => {
+  const updateGroupSelection = (container, action) => {
+    getGroupCheckboxes(container).forEach((checkbox) => {
+      if (checkbox.disabled) return;
       const nextChecked = action === "all" ? true : action === "none" ? false : !checkbox.checked;
       if (checkbox.checked !== nextChecked) checkbox.checked = nextChecked;
     });
     // Assigning .checked programmatically does not fire a change event.
-    refreshAlbumButton(albumContainer);
+    refreshGroupButton(container);
   };
+
+  /**
+   * A file may share the bubble's peer, but must supply its own message ID.
+   * @param {Element} card
+   * @returns {TelegramMediaIdentity}
+   */
+  const getDocumentIdentity = (card) => ({
+    pid: card.getAttribute("data-peer-id") || card.closest(".bubble")?.getAttribute("data-peer-id") || "",
+    mid: card.getAttribute("data-mid") || "",
+  });
+
+  /**
+   * Only queue stable, identifiable files. Keep the raw Web K ID for lookup.
+   * @param {TelegramMediaIdentity} identity
+   */
+  const usableDocument = ({pid, mid}) =>
+    /^-?\d+$/.test(pid) && Number.isSafeInteger(Number(pid)) && Number(pid) !== 0 &&
+    ns.ui.displayMessageId(mid) !== "";
+
+  /**
+   * Snapshot the selected identities before waiting. Web K may recycle cards as
+   * the user scrolls. Never pass a document's preview URL or a viewer locator.
+   * @param {Element} container
+   * @param {HTMLInputElement[]} boxes
+   */
+  async function downloadDocuments(container, boxes) {
+    const queue = boxes.flatMap((box, index) => {
+      if (box.disabled || !box.checked) return [];
+      const card = box.closest(".document-container");
+      return [{number: index + 1, identity: card && getDocumentIdentity(card)}];
+    });
+    container.querySelector(".tvd-document-errors")?.remove();
+    const failed = [];
+    for (const {number, identity} of queue) {
+      try {
+        if (identity && usableDocument(identity) &&
+            await triggerEvent("single", "", number, "document", container, {
+              ...identity,
+              waitForComplete: true,
+            })) continue;
+      } catch (error) {
+        console.warn("[Telegram Downloader] Document request failed.", error);
+      }
+      failed.push(number);
+    }
+    if (failed.length && container.querySelector(".document-container > input.download-check-item")) {
+      const status = document.createElement("div");
+      status.className = "tvd-document-errors";
+      status.setAttribute("role", "status");
+      status.textContent = `${i18.t("dialog.failedFiles")}: ${failed.join(", ")}`;
+      container.appendChild(status);
+    }
+  }
+
+  /**
+   * Keep the existing photo and video resolution paths for normal albums.
+   * @param {Element} container
+   * @param {HTMLInputElement[]} boxes
+   */
+  async function downloadAlbum(container, boxes) {
+    const selected = boxes.map((box, index) => ({box, index})).filter(({box}) => box.checked);
+    for (const {box, index} of selected) {
+      const item = box.closest(".album-item");
+      if (!item) continue;
+      if (item.querySelector(".video-time")) {
+        await handleAlbumItem(box, index, container);
+      } else {
+        const image = item.querySelector("img.media-photo");
+        const url = image ? getMediaNodeSrc(image) : "";
+        await triggerEvent("single", url, index + 1, "image", container, {
+          ...getChatMediaIdentity(item),
+          source_pending: !url,
+          fallback_selector: markFallbackTarget(item),
+          waitForComplete: true,
+          downloadTimeout: 60000,
+        });
+      }
+    }
+  }
+
+  /**
+   * Install one toolbar for the current group. Re-check the item type on
+   * every click since Telegram can reuse the outer bubble.
+   * @param {Element} container
+   */
+  function installGroupToolbar(container) {
+    const toolbar = createDownloadBtn("", true);
+    injectDownloadButton(container, "downloadAll", toolbar, container);
+    toolbar.querySelectorAll("button.album-selection-action").forEach((button) => {
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const action = button.getAttribute("data-album-selection-action");
+        if (action === "all" || action === "none" || action === "invert") {
+          updateGroupSelection(container, action);
+        }
+      });
+    });
+    toolbar.querySelector(".download-checkbox-all")?.addEventListener("click", async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (busyGroups.has(container)) return;
+      const boxes = Array.from(getGroupCheckboxes(container));
+      busyGroups.add(container);
+      refreshGroupButton(container);
+      try {
+        if (boxes.some((box) => box.closest(".document-container"))) {
+          await downloadDocuments(container, boxes);
+        } else {
+          await downloadAlbum(container, boxes);
+        }
+      } catch (error) {
+        console.warn("[Telegram Downloader] Group download failed.", error);
+      } finally {
+        busyGroups.delete(container);
+        refreshGroupButton(container);
+      }
+    });
+  }
 
   /**
    * Attach an asynchronous download handler to a standalone media button.
@@ -149,24 +274,43 @@
   };
 
   /**
-   * Scan visible chat bubbles and install individual or album controls idempotently.
+   * Scan visible chat bubbles and reconcile standalone, album and file controls.
    */
   const initialButtonsDownload = () => {
     const elements = document.querySelectorAll(".bubble-content-wrapper");
     elements.forEach((container, conIndx) => {
       ns.ui.refreshMessageBadges(container);
+      // A grouped BMP thumbnail also matches img.media-photo. Classify the
+      // group before any standalone photo, video or audio handlers run.
+      const cards = container.querySelectorAll(".document-container");
+      const documentGroup = cards.length > 1 || container.closest(".is-multiple-documents") !== null ||
+        container.querySelector(".document-container.grouped-item") !== null;
+      const groupItems = documentGroup ? cards : container.querySelectorAll(".album-item");
+      const isGroup = documentGroup || groupItems.length > 0;
+      // A reused wrapper can still contain the standalone button created
+      // before Web K marked the files as a group, or the previous toolbar.
+      if (isGroup) {
+        for (const button of container.querySelectorAll(".down_btn_img, .down_btn_video, .down_btn_music")) {
+          button.closest(".content-teleram-script")?.remove();
+        }
+      }
+      if (!documentGroup) {
+        container.querySelector(".tvd-document-errors")?.remove();
+        for (const box of container.querySelectorAll(".document-container > input.download-check-item")) {
+          box.remove();
+        }
+      }
+      if (!groupItems.length) container.querySelector(".check-all-download")?.remove();
       const imgElement = container.querySelector("img.media-photo");
-      // const videoElement = container.querySelector('.attachment video');
-      const paternityCon = container.querySelector(".content-teleram-script");
+      const standaloneButton = container.querySelector(".down_btn_img, .down_btn_video, .down_btn_music");
       const videoElement = container.querySelector("video.media-video");
-      const albumItem = container.querySelectorAll(".album-item");
       const videoTime = container.querySelector(".video-time");
       const source_music = container.getElementsByClassName("audio");
 
       // Inject the download button if it does not exist in the parent container
       if (
-        paternityCon === null &&
-        albumItem.length === 0 &&
+        standaloneButton === null &&
+        !isGroup &&
         (imgElement !== null || videoElement !== null) &&
         source_music.length === 0
       ) {
@@ -190,7 +334,7 @@
       }
 
       // Audio/Voice: Yes .audio and no .media-video，No more requests .audio-title
-      if (albumItem.length === 0 && source_music && source_music.length > 0 && !videoElement) {
+      if (!isGroup && source_music && source_music.length > 0 && !videoElement) {
         const voiceDocs = container.querySelectorAll(".spoilers-container .document-container");
         /** @param {Element} item */
         const injectAudioTarget = (item) => {
@@ -205,66 +349,32 @@
         }
       }
 
-      // checkbox
-      albumItem.forEach((item) => {
-        const checkboxDown = item.querySelector(".download-check-item");
-        if (!checkboxDown) {
-          const checkbox = creatDownloadCheckBox();
-          checkbox.addEventListener("change", () => refreshAlbumButton(container));
+      groupItems.forEach((item, index) => {
+        let checkbox = /** @type {HTMLInputElement|null} */ (
+          item.querySelector(":scope > input.download-check-item")
+        );
+        if (!checkbox) {
+          checkbox = creatDownloadCheckBox();
+          checkbox.addEventListener("click", (event) => event.stopPropagation());
+          checkbox.addEventListener("change", () => refreshGroupButton(container));
           injectDownloadButton(item, "check", checkbox, item);
+        }
+        if (documentGroup) {
+          const identity = getDocumentIdentity(item);
+          const label = `${i18.t("dialog.selectFile")} ${index + 1}`;
+          if (checkbox.getAttribute("aria-label") !== label) checkbox.setAttribute("aria-label", label);
+          const disabled = !usableDocument(identity) ||
+            !!item.closest(".is-sending, .is-ephemeral, .is-error");
+          if (checkbox.disabled !== disabled) {
+            checkbox.disabled = disabled;
+            checkbox.checked = !disabled;
+          }
         }
       });
 
-      // Multiple choice download button
       const existingButton = container.querySelector(".download-checkbox-all");
-      if (!existingButton && albumItem.length > 0) {
-        injectDownloadButton(container, "downloadAll", createDownloadBtn("", true), container);
-        container.querySelectorAll("button.album-selection-action").forEach((button) => {
-          button.addEventListener("click", (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            const action = button.getAttribute("data-album-selection-action");
-            if (action === "all" || action === "none" || action === "invert") {
-              updateAlbumSelection(container, action);
-            }
-          });
-        });
-        container.querySelectorAll(".download-checkbox-all").forEach((all) => {
-          const bubbleCoWr = all.closest(".bubble-content-wrapper") || container;
-          all.addEventListener("click", async (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-
-            const checkboxDown = getAlbumCheckboxes(bubbleCoWr);
-            ns.state.maxProgress = -Infinity;
-            let promiseChain = Promise.resolve();
-            checkboxDown.forEach((checkbox, index) => {
-              if (checkbox.checked !== true) return;
-              promiseChain = promiseChain.then(async () => {
-                const albumNode = checkbox.closest(".album-item") || checkbox.parentElement;
-                if (!albumNode) return;
-
-                if (albumNode.querySelector(".video-time") === null) {
-                  const imageNode = albumNode.querySelector("img.media-photo");
-                  const imageUrl = imageNode ? getMediaNodeSrc(imageNode) : "";
-                  await triggerEvent("single", imageUrl, index + 1, "image", container, {
-                    ...getChatMediaIdentity(albumNode),
-                    source_pending: !imageUrl,
-                    fallback_selector: markFallbackTarget(albumNode),
-                    waitForComplete: true,
-                    downloadTimeout: 60000,
-                  });
-                  return;
-                }
-                await handleAlbumItem(checkbox, index, container);
-              });
-            });
-            await promiseChain.catch(() => {});
-          });
-        });
-      }
-      // Web K can add or remove album items between scans.
-      if (albumItem.length > 0 || existingButton) refreshAlbumButton(container);
+      if (!existingButton && groupItems.length) installGroupToolbar(container);
+      if (groupItems.length || existingButton) refreshGroupButton(container);
     });
   };
 

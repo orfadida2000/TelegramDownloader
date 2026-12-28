@@ -250,6 +250,7 @@
 
   /** Public feature interface, used only by sibling content-script modules. */
   ns.ui = {
+    displayMessageId,
     refreshMessageBadges,
     createDownloadBtn,
     creatDownloadBtnsProgress,

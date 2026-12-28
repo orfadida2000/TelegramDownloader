@@ -40,6 +40,14 @@ These tests must be completed in a signed-in Chrome session at `https://web.tele
 - Compare the filename `mid` against Web K's **Copy Message Link** ID: channel/supergroup offset IDs should be normalized; consecutive messages should keep consecutive filename IDs.
 - Confirm a failed metadata lookup or unavailable/unsafe `grouped_id` never invents an album identifier, and sidebar/story downloads without a message identity still complete.
 
+## Grouped documents
+
+- Send eight distinct BMPs as one file group. Check for eight ID badges and checkboxes, one **Download (8/8)** toolbar, and no standalone **Download photo** button. Confirm the native file controls remain usable.
+- Choose **Deselect all** and verify **Download (0/8)** is disabled. Select files 2 and 8. Verify **Download (2/8)** queues just those originals in order. Compare their bytes against the source BMPs and their decimal `.m.` values against the badges. Check the shared `.g.` value when available.
+- Repeat with files without previews, such as PDFs and ZIPs. Verify that names with embedded periods and original extensions survive. Check **Invert selection** and **Select all** without changing neighboring groups or albums.
+- Scroll away and back during a download. Verify that the original selection is queued once and repeated scans leave one toolbar. Check English, Hebrew and Simplified Chinese labels.
+- With an unavailable attachment in the middle of a group, confirm that later files still download and that the failed position appears below the group. No thumbnail should be saved. Retry only the failed file and verify that the warning clears.
+
 ## Sidebar and stories
 
 - Test sidebar photo, video, month selection, and bulk downloads, including content with only thumbnails initially loaded.
@@ -50,7 +58,7 @@ These tests must be completed in a signed-in Chrome session at `https://web.tele
 - Disconnect the network during a download. Verify no truncated/partial output is falsely reported as completed; UI recovers from failure.
 - Trigger a duplicate download while the first request is running. Confirm duplicate locking and eventual release.
 - Attempt to download a large media file and confirm progress updates keep the inactivity watchdog alive.
-- Test an unavailable original document that has a valid alternative quality, confirming fallback selects the alternative only after original fetch fails.
+- For a regular video, test an unavailable original document that has a valid alternative quality, confirming fallback selects the alternative only after original fetch fails.
 - Confirm a manually open media viewer is not unexpectedly closed by the downloader.
 
 ## Report a failure

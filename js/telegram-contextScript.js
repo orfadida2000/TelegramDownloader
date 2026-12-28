@@ -157,7 +157,7 @@
    */
   async function lookupMessage(request) {
     const managers = window.rootScope?.managers;
-    const pid = String(request.pid || getCurrentPeerId());
+    const pid = String(request.pid || (request.type === "document" ? "" : getCurrentPeerId()));
     const mid = String(request.mid || "");
     if (
       !managers?.appMessagesManager?.getMessageByPeer ||
@@ -172,7 +172,7 @@
       const message = await managers.appMessagesManager.getMessageByPeer(Number(pid), Number(mid));
       return message ? { message, managers } : null;
     } catch (exception) {
-      warn("Message metadata unavailable; trying DOM/viewer fallback.", exception);
+      warn("Message metadata unavailable.", exception);
       return null;
     }
   }
@@ -657,6 +657,8 @@
     const known = {
       "image/jpeg": "jpg",
       "image/png": "png",
+      "image/bmp": "bmp",
+      "image/x-ms-bmp": "bmp",
       "image/webp": "webp",
       "image/gif": "gif",
       "image/avif": "avif",
@@ -762,7 +764,8 @@
     const originalPrefix = originalExtension ? provided.slice(0, -originalExtension.length) : provided;
     const kind = String(request.type || "").toLowerCase();
     const fallbackPrefix = ["image", "img"].includes(kind) ? "photo" :
-      kind === "video" ? "video" : kind === "music" ? "audio" : "telegram";
+      kind === "video" ? "video" : kind === "music" ? "audio" :
+      kind === "document" ? "document" : "telegram";
     const prefix = originalPrefix || fallbackPrefix;
 
     const pid = encodeId(request.pid || getCurrentPeerId());
@@ -801,11 +804,15 @@
    * @param {DownloadRequest} request
    * @param {string|number|bigint|undefined} groupedId
    * @param {string} messageFilename
+   * @param {number} [expectedSize] Original document size from Telegram, when supplied.
    * @returns {Promise<boolean>}
    */
-  async function attemptCandidate(candidate, request, groupedId, messageFilename) {
+  async function attemptCandidate(candidate, request, groupedId, messageFilename, expectedSize) {
     const downloaded = await downloadBytes(candidate, request);
     if (!downloaded.blob.size) throw new Error("Empty downloaded payload");
+    if (expectedSize != null && downloaded.blob.size !== Number(expectedSize)) {
+      throw new Error(`Unexpected document size: ${downloaded.blob.size}/${expectedSize} bytes`);
+    }
     saveBlob(downloaded.blob, filenameFor(candidate, request, downloaded, groupedId, messageFilename));
     emitProgress(request, 100);
     return true;
@@ -821,6 +828,19 @@
    */
   async function resolveAndDownload(request) {
     const lookup = await lookupMessage(request);
+    if (request.type === "document") {
+      // Only the message's own attachment is eligible. A file card's thumbnail,
+      // webpage preview, video alternatives and viewer can all contain other bytes.
+      const doc = lookup?.message.media?.document;
+      const candidate = doc && documentCandidate(doc);
+      if (!doc || !candidate) {
+        emitProgress(request, "error");
+        return false;
+      }
+      return attemptCandidate(
+        candidate, request, lookup?.message.grouped_id, documentFilename(doc), doc.size,
+      );
+    }
     const { candidates, photoSize } = await messageCandidates(request, lookup);
     const groupedId = lookup?.message?.grouped_id;
     const messageDoc = lookup?.message?.media?.document || lookup?.message?.media?.webpage?.document;

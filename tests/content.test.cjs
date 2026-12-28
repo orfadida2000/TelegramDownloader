@@ -123,6 +123,9 @@ function makeChatDom() {
         const [parent, child] = selector.split(' > ');
         return this.matches(child) && this.parentElement?.matches(parent);
       }
+      if (selector.startsWith('.') && selector.slice(1).includes('.')) {
+        return selector.slice(1).split('.').every(name => this.matches('.' + name));
+      }
       const match = /^(\w+)?(?:\.([\w-]+))?$/.exec(selector);
       return Boolean(match && (!match[1] || this.tag === match[1]) &&
         (!match[2] || this.className.split(/\s+/).includes(match[2])));
@@ -272,6 +275,135 @@ test('album tiles and grouped files never borrow a parent or sibling ID', () => 
     const parent = items[0].querySelector('.tvd-message-id').parentElement;
     assert.equal(parent, kind === 'album-item' ? items[0] : items[0].querySelector('.document-wrapper'));
   }
+});
+
+/** Build Web K document cards, including the misleading image thumbnails. */
+function documentGroupFixture({count = 8, thumbnails = true, respond = async () => true} = {}) {
+  const {MockElement, bubble, wrapper, content, context} = badgeFixture();
+  bubble.className = 'bubble is-multiple-documents is-grouped document-message';
+  bubble.setAttribute('data-peer-id', '-45');
+  const message = content.appendChild(new MockElement('div', 'message spoilers-container'));
+  const cards = Array.from({length: count}, (_, index) => {
+    const card = message.appendChild(new MockElement('div', 'document-container grouped-item'));
+    card.setAttribute('data-mid', String(4295071626 + index));
+    card.setAttribute('data-peer-id', '-45');
+    const row = card.appendChild(new MockElement('div', 'document-wrapper'));
+    const file = row.appendChild(new MockElement('div', 'document'));
+    if (thumbnails) {
+      const image = file.appendChild(new MockElement('img', 'media-photo document-thumb'));
+      image.src = 'blob:https://web.telegram.org/preview-' + index;
+    }
+    return card;
+  });
+  const calls = [];
+  const app = context.TelegramLocalDownloader;
+  context.navigator = {language: 'en'};
+  context.chrome = {runtime: {getURL: value => 'chrome-extension://mock/' + value}};
+  context.document.querySelectorAll = selector => selector === '.bubble-content-wrapper' ? [wrapper] : [];
+  app.albums = {};
+  app.downloads = {triggerEvent: async (...args) => {
+    calls.push(args);
+    return respond(args[2]);
+  }};
+  for (const file of ['locales.js', 'utils.js', 'chat.js']) {
+    vm.runInContext(fs.readFileSync(path.join(base, 'js/content', file), 'utf8'), context);
+  }
+  const action = name => wrapper.querySelectorAll('.album-selection-action')
+    .find(node => node.getAttribute('data-album-selection-action') === name);
+  return {bubble, cards, wrapper, calls, action, scan: app.chat.initialButtonsDownload};
+}
+
+test('eight BMP documents share one toolbar and submit original per-card IDs in order', async () => {
+  const {wrapper, calls, scan, action} = documentGroupFixture();
+  scan();
+  scan();
+  assert.equal(wrapper.querySelector('.down_btn_img'), null);
+  assert.equal(wrapper.querySelectorAll('.download-checkbox-all').length, 1);
+  const button = wrapper.querySelector('.download-checkbox-all');
+  const boxes = wrapper.querySelectorAll('.download-check-item');
+  assert.equal(boxes.length, 8);
+  assert.equal(button.textContent, 'Download (8/8)');
+  await button.click();
+  assert.deepEqual(calls.map(args => args[5].mid), Array.from({length: 8}, (_, i) => String(4295071626 + i)));
+  for (const [event, url, , type, host, options] of calls) {
+    assert.deepEqual([event, url, type, options.pid, options.waitForComplete], ['single', '', 'document', '-45', true]);
+    assert.equal(host, wrapper);
+    assert.equal(options.fallback_selector, undefined);
+  }
+  calls.length = 0;
+  await action('none').click();
+  assert.equal(button.disabled, true);
+  await button.click();
+  await action('all').click();
+  await boxes[1].click();
+  await boxes[7].click();
+  await action('invert').click();
+  scan();
+  assert.equal(button.textContent, 'Download (2/8)');
+  await button.click();
+  assert.deepEqual(calls.map(args => args[5].mid), ['4295071627', '4295071633']);
+});
+
+test('a recycled wrapper replaces the standalone photo control when documents appear', () => {
+  const {bubble, wrapper, cards, scan} = documentGroupFixture({count: 2});
+  bubble.className = 'bubble';
+  for (const card of cards) card.className = 'document-container';
+  const message = cards[1].parentElement;
+  cards[1].remove();
+  scan();
+  assert.ok(wrapper.querySelector('.down_btn_img'));
+  message.appendChild(cards[1]);
+  scan();
+  assert.equal(wrapper.querySelector('.download-checkbox-all').textContent, 'Download (2/2)');
+  bubble.className = 'bubble is-multiple-documents is-sending';
+  scan();
+  assert.equal(wrapper.querySelectorAll('.down_btn_img').length, 0);
+  assert.equal(wrapper.querySelector('.download-checkbox-all').disabled, true);
+  bubble.className = 'bubble is-multiple-documents';
+  scan();
+  assert.equal(wrapper.querySelector('.download-checkbox-all').textContent, 'Download (2/2)');
+  bubble.className = 'bubble';
+  cards[1].remove();
+  scan();
+  assert.equal(wrapper.querySelectorAll('.download-check-item').length, 0);
+  assert.equal(wrapper.querySelectorAll('.download-checkbox-all').length, 0);
+  assert.equal(wrapper.querySelectorAll('.down_btn_img').length, 1);
+});
+
+test('files without previews skip missing IDs and recover when the IDs appear', async () => {
+  const {bubble, wrapper, cards, calls, action, scan} = documentGroupFixture({count: 3, thumbnails: false});
+  bubble.className = 'bubble'; // Some renders expose only the per-card group markers.
+  cards[0].setAttribute('data-mid', '');
+  cards[0].setAttribute('data-peer-id', '');
+  cards[1].setAttribute('data-mid', '8589934592');
+  cards[2].setAttribute('data-peer-id', '-77');
+  scan();
+  await action('all').click();
+  const button = wrapper.querySelector('.download-checkbox-all');
+  assert.equal(button.textContent, 'Download (1/3)');
+  await button.click();
+  assert.deepEqual(calls.map(args => [args[5].pid, args[5].mid]), [['-77', '4295071628']]);
+  cards[0].setAttribute('data-mid', '4295071626');
+  scan();
+  assert.equal(button.textContent, 'Download (2/3)');
+  await button.click();
+  assert.equal(calls[1][5].pid, '-45');
+});
+
+test('group queue survives DOM reuse, prevents repeat clicks and continues after a failed file', async () => {
+  const {cards, wrapper, calls, scan} = documentGroupFixture({count: 3, respond: async n => n !== 2});
+  scan();
+  const button = wrapper.querySelector('.download-checkbox-all');
+  const pending = button.click();
+  assert.equal(calls.length, 1);
+  cards[2].setAttribute('data-mid', '999');
+  scan();
+  assert.equal(button.disabled, true);
+  await button.click();
+  await pending;
+  assert.deepEqual(calls.map(args => args[5].mid), ['4295071626', '4295071627', '4295071628']);
+  assert.equal(button.disabled, false);
+  assert.equal(wrapper.querySelector('.tvd-document-errors').textContent, 'Failed file numbers: 2');
 });
 
 test('album counters follow selection independently and downloads preserve item order', async () => {
