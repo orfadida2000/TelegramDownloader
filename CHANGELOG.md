@@ -13,6 +13,8 @@ See the [versioning policy](ROADMAP.md#versioning-and-changelog).
   locally and combine the existing ESLint configuration, type checks and tests in `npm run check`.
 - Correct both root versions in the npm lockfile and test version consistency across all
   five project files. The extension remains at 1.1.2.
+- Update development dependencies to resolve security vulnerabilities in
+  `cross-spawn` and `minimatch` within the ESLint dependency tree.
 
 ## 1.1.2 — 2026-12-28
 
