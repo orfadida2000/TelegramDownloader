@@ -1,5 +1,7 @@
 # Telegram Local Downloader
 
+**Version 1.1.2** · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Architecture](ARCHITECTURE.md)
+
 A build-free Manifest V3 Chrome extension for **Telegram Web K** (`https://web.telegram.org/k/`). It adds download buttons for supported chat photos/videos/audio, photo/video albums, grouped documents, media sidebar entries, and stories. It uses Web K's logged-in client session to retrieve media without a separate backend or transcoding.
 
 There is no runtime npm dependency, telemetry, licensing system, or credential prompt. This extension currently targets **Web K only**, not Web A (`/a/`).
@@ -124,15 +126,31 @@ All `js/content/*.js` files run in Chrome's isolated content-script world, in th
 
 The source has JSDoc for public module interfaces, nontrivial functions, request/event contracts, asynchronous manager calls, and binary-safety invariants. `jsconfig.json` enables JavaScript type checking in compatible editors.
 
-## Validation
+## Development and validation
 
-With Node.js installed, from the extracted extension root:
+Chrome loads the unpacked extension directly. Development checks use Node.js 24
+and npm 11. From the repository root, run the following on a fresh checkout or
+after applying a patch that changes development dependencies.
 
 ```sh
-node --test tests/*.test.cjs
+npm ci
+npm run check
 ```
 
-To check the JSDoc and cross-module interfaces with **strict** JavaScript type checking, run `tsc -p jsconfig.json` if TypeScript is installed. The included `jsconfig.json` sets `strict: true` and includes `types/globals.d.ts`; a successful check produces no diagnostics. VS Code also uses this configuration when analyzing the JavaScript project. None of these development tools is required to run the extension in Chrome. The current `package.json` does not define the test runner as an npm script; use the `node --test` command above.
+`npm ci` replaces the local `node_modules` directory using the committed lockfile.
+If dependencies are already installed and unchanged, run only `npm run check`.
+A version-only lockfile edit does not require reinstalling packages.
+
+| Command | Check |
+|---|---|
+| `npm run lint` | ESLint rules for extension scripts, tests and configuration |
+| `npm run typecheck` | Strict JSDoc and declaration checks from `jsconfig.json` with no build output |
+| `npm test` | Node.js regression tests, including [version consistency](ROADMAP.md#versioning-and-changelog) |
+| `npm run check` | Lint, type-check and test in order, stopping on failure |
+
+For runtime changes, reload the unpacked extension and the Telegram Web K tab,
+then follow the relevant sections in [TESTING.md](TESTING.md). The simulated
+tests cannot verify a live Telegram session.
 
 ## Boundaries and limitations
 
